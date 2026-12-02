@@ -1,0 +1,224 @@
+import Cocoa
+import SpriteKit
+import PokeShowCore
+
+@MainActor final class OceanScene: SKScene {
+    let settings: Settings
+    let art: PokemonArt
+    private(set) var water: WaterRenderer!
+    private(set) var effects: SplashEffects!
+    private let air = SKCropNode()
+    private(set) var jumps: [PokemonJump] = []
+    private var impacts: [Impact] = []
+    private var clock = SimulationClock()
+    private var random: SeededRandom
+    private var scheduler: JumpScheduler
+    private var waveTimer: WaveTimer
+    private var waves: [TravelingWave] = []
+    private(set) var waveCount = 0
+    private(set) var tailOrderingPassed = true
+    private(set) var completedSerpents = 0
+    private(set) var completedSerpentCycles = 0
+    private(set) var tailBreaches = 0
+    private(set) var renderedModels: Set<Species> = []
+    private(set) var time = 0.0
+    var baseline = 90.0
+    var targetBaseline = 90.0
+    var showcase = false
+    var previewFrozen = false
+    private var nextParade = 0.0
+    private(set) var counts: [String: Int] = [:]
+    private(set) var peakActive = 0
+    private(set) var peakParticles = 0
+    private(set) var frames = 0
+
+    init(size: CGSize, settings: Settings, art: PokemonArt, seed: UInt64) {
+        self.settings = settings; self.art = art
+        random = SeededRandom(seed: seed); scheduler = JumpScheduler(seed: seed)
+        waveTimer = WaveTimer(seed: seed)
+        super.init(size: size)
+        backgroundColor = .clear
+        scaleMode = .resizeFill
+    }
+    required init?(coder: NSCoder) { fatalError("Use init(size:settings:art:seed:)") }
+    override func didMove(to view: SKView) {
+        guard water == nil else { return }
+        water = WaterRenderer(parent: self)
+        air.maskNode = water.airMask; air.zPosition = 10
+        addChild(air)
+        effects = SplashEffects(parent: self)
+        renderWater()
+    }
+    override func didChangeSize(_ oldSize: CGSize) {
+        guard water != nil else { return }
+        clearJumps(); renderWater()
+    }
+    func resetClock() { clock.resetFrame() }
+    override func update(_ currentTime: TimeInterval) {
+        guard !previewFrozen else { return }
+        let dt = clock.tick(timestamp: currentTime)
+        guard dt > 0, water != nil else { return }
+        step(dt: dt)
+    }
+    func surface(_ x: Double) -> Double {
+        OceanSurface.height(x: x, time: time, baseline: baseline, impacts: impacts, waves: waves)
+    }
+    func renderWater() { water?.update(size: size, baseline: baseline, time: time, impacts: impacts, waves: waves) }
+    var nextWaveIn: Double? { settings.wavesEnabled ? waveTimer.nextTime.map { max(0, $0 - time) } : nil }
+    func sendWave() {
+        if waves.count >= 2 { waves.removeFirst() }
+        waves.append(TravelingWave(born: time, amplitude: settings.waveSize.amplitude,
+                                   width: random.value(76...100), speed: random.value(180...225)))
+        waveCount += 1
+        waveTimer.sentManually(at: time, cadence: settings.waveCadence)
+    }
+    func step(dt: Double) {
+        time += dt; frames += 1
+        baseline += (targetBaseline - baseline) * (1 - exp(-dt * 3))
+        impacts.removeAll { time - $0.born > 4 }
+        waves.removeAll { $0.finished(at: time, displayWidth: size.width) }
+        if waveTimer.due(at: time, enabled: settings.wavesEnabled, cadence: settings.waveCadence) { sendWave() }
+        if showcase && time >= nextParade { parade(); nextParade = time + 13 }
+        let due = scheduler.due(at: time, enabled: settings.enabled, active: jumps.map(\.species), activity: settings.activity)
+        for species in due {
+            if !spawn(species) { scheduler.retry(species, at: time) }
+        }
+        for index in jumps.indices.reversed() {
+            let jump = jumps[index], age = time - jump.born
+            guard age >= 0 else { continue }
+            let finished = jump.update(time: time, baseline: baseline, art: art)
+            if jump.modelRig?.renderedVisiblePixels == true { renderedModels.insert(jump.species) }
+            let p = jump.contactPoint
+            let above = p.y > surface(p.x)
+            if !jump.exited && above {
+                jump.exited = true
+                impact(x: p.x, power: jump.species.splash * 0.7, entry: false)
+            }
+            if !jump.entered && age > jump.trajectory.apexTime,
+               jump.wasAbove && !above {
+                jump.entered = true
+                jump.entryX = p.x
+                impact(x: p.x, power: jump.species.splash, entry: true)
+            }
+            jump.wasAbove = above
+            if let tail = jump.tailPoint {
+                let tailAbove = tail.y > surface(tail.x)
+                if tailAbove && !jump.tailExited {
+                    jump.tailExited = true
+                    tailBreaches += 1
+                    tailOrderingPassed = tailOrderingPassed && jump.entered
+                    impact(x: tail.x, power: 0.35, entry: false)
+                }
+                if jump.tailWasAbove && !tailAbove && !jump.tailEntered {
+                    jump.tailEntered = true; impact(x: tail.x, power: 0.55, entry: true)
+                }
+                jump.tailWasAbove = tailAbove
+                if jump.entered && !jump.tailEntered && time - jump.lastBodySplash > 0.28 {
+                    effects.splash(x: jump.entryX, y: surface(jump.entryX), time: time, power: 0.16, entry: true)
+                    jump.lastBodySplash = time
+                }
+            }
+            jump.previousAge = age
+            if finished {
+                if jump.species == .gyarados {
+                    completedSerpents += 1
+                    if jump.entered && jump.tailExited && jump.tailEntered { completedSerpentCycles += 1 }
+                }
+                jump.node.removeFromParent(); jumps.remove(at: index)
+                // A secondary Magikarp cannot end the cooldown of another still-active one.
+                if !jumps.contains(where: { $0.species == jump.species }) {
+                    scheduler.finished(jump.species, at: time, activity: settings.activity)
+                }
+            }
+        }
+        effects.update(time: time, surface: { self.surface($0) })
+        renderWater()
+        peakActive = max(peakActive, jumps.filter { $0.active }.count)
+        peakParticles = max(peakParticles, effects.particleCount)
+    }
+    private func impact(x: Double, power: Double, entry: Bool) {
+        let y = surface(x)
+        impacts.append(Impact(x: x, born: time, power: power))
+        if impacts.count > 6 { impacts.removeFirst() }
+        effects.splash(x: x, y: y, time: time, power: power, entry: entry)
+    }
+    @discardableResult func spawn(_ species: Species, lane: Int? = nil, delay: Double = 0.32) -> Bool {
+        guard jumps.count < 6 else { return false }
+        let laneWidth = size.width / 5
+        let scale = min(species.size * random.value(0.9...1.08), size.height * 0.32,
+                        lane == nil ? size.width * 0.24 : laneWidth * 0.86)
+        let radius = species == .gyarados ? scale * 0.18 + 24 : scale * 0.75 + 10
+        guard size.width > radius * 2 + 20 else { return false }
+        for _ in 0..<14 {
+            let direction = random.value(0...1) > 0.5 ? 1.0 : -1.0
+            let travel: ClosedRange<Double> = species == .gyarados ? 520...720 : (species == .magikarp ? 55...105 : 90...210)
+            let distance = random.value(travel)
+            let x: Double, end: Double
+            if let lane {
+                let center = laneWidth * (Double(lane) + 0.5)
+                let span = species == .gyarados ? min(size.width * 0.42, 620) : max(15, laneWidth - scale - 20)
+                x = center - direction * span * 0.5; end = center + direction * span * 0.5
+            } else {
+                x = random.value(radius...(size.width - radius))
+                end = min(max(x + direction * distance, radius), size.width - radius)
+                if abs(end - x) < (species == .gyarados ? 420 : 35) { continue }
+            }
+            let height = min(random.value(species.height), max(25, size.height - baseline - scale * 0.7 - 30))
+            let y = baseline - scale * 0.7 - 10
+            let path = JumpTrajectory(startX: x, startY: y, distance: end - x, rise: baseline + height - y)
+            let born = time + delay
+            var blocked = false
+            if lane == nil {
+                for other in jumps {
+                    for sample in [0.2, 0.45, 0.7, 0.9] {
+                        let age = path.duration * sample
+                        let otherAge = born + age - other.born
+                        guard otherAge >= 0 && otherAge <= other.trajectory.duration else { continue }
+                        let a = path.position(at: age), b = other.trajectory.position(at: otherAge)
+                        if hypot(a.x - b.x, a.y - b.y) < (scale + other.scale) * 0.38 { blocked = true }
+                    }
+                }
+            }
+            if blocked { continue }
+            let jump = PokemonJump(species: species, trajectory: path, born: born, size: scale,
+                                   phase: random.value(0...6), art: art)
+            air.addChild(jump.node); jumps.append(jump)
+            effects.ripple(x: x, time: time, power: 0.6)
+            counts[species.rawValue, default: 0] += 1
+            return true
+        }
+        return false
+    }
+    func parade() {
+        clearJumps()
+        for (lane, species) in Species.allCases.enumerated() {
+            spawn(species, lane: lane, delay: 0.25 + Double(lane) * 0.04)
+        }
+        scheduler.postponeAll(until: time + 9)
+    }
+    func preview(_ species: Species) {
+        clearJumps()
+        spawn(species)
+        scheduler.postponeAll(until: time + (jumps.first?.lifetime ?? 6) + 1)
+    }
+    func clearJumps() {
+        for jump in jumps { jump.node.removeFromParent() }
+        jumps.removeAll(); impacts.removeAll(); effects?.clear()
+        scheduler.postponeAll(until: time)
+    }
+    func removeDisabled() {
+        for i in jumps.indices.reversed() where !settings.enabled.contains(jumps[i].species) {
+            let jump = jumps.remove(at: i); jump.node.removeFromParent()
+            scheduler.retry(jump.species, at: time)
+        }
+    }
+    func report() -> [String: Any] {
+        ["simulationSeconds": time, "frames": frames, "speciesAppearances": counts,
+         "activeJumps": jumps.count, "peakActive": peakActive, "particles": effects.particleCount,
+         "peakParticles": peakParticles, "loadedArtwork": art.textures.count,
+         "travelingWaves": waveCount, "tailOrderingPassed": tailOrderingPassed, "completedSerpents": completedSerpents,
+         "completedSerpentCycles": completedSerpentCycles, "tailBreaches": tailBreaches,
+         "rendered3DModels": renderedModels.map(\.rawValue).sorted(), "bundled3DModels": art.models.count,
+         "baselinePoints": baseline, "displayWidth": size.width, "displayHeight": size.height]
+    }
+}
