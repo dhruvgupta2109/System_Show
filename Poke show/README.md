@@ -2,7 +2,7 @@
 
 A native macOS desktop ocean with Magikarp, Gyarados, Lapras, Mantine, and Finizen. Water moves across the bottom of the display, about 20 logical points above the Dock. Pokémon jump at independent random intervals, bend their fins and tails, and splash back beneath the moving surface.
 
-Gyarados, Lapras, and Mantine use textured, skinned Pokémon models with their actual skeletons. Gyarados's body joints follow the head along the same arc at fixed spacing. The tail stays submerged until the head has dived back in, then follows that arc into the water. Lapras moves its neck and four flippers; Mantine bends its wing joints as it beats and glides. Magikarp and Finizen retain their original illustration-based animation.
+Gyarados, Lapras, and Mantine use textured, skinned Pokémon models with their actual skeletons. Gyarados's snout follows an exact parabola with a horizontal heading at the apex, and its body joints follow the same arc at fixed spacing. The tail stays submerged until the head has dived back in, then follows that arc into the water. Gyarados keeps the original model's proportions with one uniform scale. A lower, wider breach keeps its small desktop footprint and gives the neck and body room to turn naturally. Joint pivots remain connected throughout the dive. Lapras and Mantine retain their 20% size increase. Lapras moves its neck and four flippers; Mantine bends its wing joints as it beats and glides. Magikarp and Finizen retain their original illustration-based animation.
 
 The overlay passes clicks through to your apps and Dock. Poke Show lives in the menu bar under a **wave icon**, runs offline, and needs macOS 13 or later. It uses Swift, Cocoa, SpriteKit, SceneKit, and Metal with no third-party runtime dependencies.
 
@@ -30,7 +30,7 @@ There is no normal app window or extra Dock icon. Look for the wave icon in the 
 
 ## Travelling waves
 
-Automatic waves are enabled by default. The first arrives after roughly 4–8 seconds, then a separate timer sends occasional rolling breakers from left to right. Waves change the water surface itself, including Pokémon clipping and splash positions. Their crest, curling lip, and foam are drawn and animated from geometry.
+Automatic waves are enabled by default. The first arrives after roughly 4–8 seconds, then a separate timer sends occasional rolling swells from left to right. Waves change the water surface itself, including Pokémon clipping and splash positions. Surface highlights and foam follow that boundary; the separate curl ornament above the crest has been removed.
 
 Open **Waves** in the wave-icon menu:
 
@@ -77,11 +77,11 @@ Quit any running copy of Poke Show from its wave menu first. From the project fo
 zsh test.sh
 ```
 
-This runs 15 core tests, packages the app, and runs a 16-second desktop smoke test. The test exits by itself. It exercises all five species, a complete Gyarados head/body/tail cycle, overlapping jumps, the menu's pause/resume actions, simulated wake while paused, water-height and economy controls, species toggles, wave controls, resource loading, and overlay configuration. It checks rendered pixels for the water and all three skinned models, and verifies that the tail breaches after the head has reentered. It writes `test-output/smoke.json` and fails with a nonzero exit code if a check fails. Test mode does not change your saved settings.
+This runs 17 core tests, packages the app, and runs a 16-second desktop smoke test. The test exits by itself. It exercises all five species, a complete Gyarados head/body/tail cycle, overlapping jumps, the menu's pause/resume actions, simulated wake while paused, water-height and economy controls, species toggles, wave controls, resource loading, and overlay configuration. It checks rendered pixels for the water and all three skinned models, verifies that the tail breaches after the head has reentered, and measures both skeleton attachment error and snout deviation from the parabola (each must stay below 0.05 points). It also verifies uniform model scale throughout the jump to catch stretched anatomy. It writes `test-output/smoke.json` and fails with a nonzero exit code if a check fails. Test mode does not change your saved settings.
 
 The core checks cover the ballistic apex and return, moving-water entry detection, wave continuity, ripple decay, pause/wake timing, coordinates on monitors with different origins, Dock-height fallback, deterministic scheduling, concurrency limits, disabled species, and the Magikarp/Gyarados height distinction.
 
-Additional checks cover arc-length sampling, fixed body spacing, the head-before-tail sequence in both directions, independent random streams for each species, staggered overlapping appearances, left-to-right wave travel, and wave timer start/stop and interval changes.
+Additional checks cover arc-length sampling, fixed body spacing, connected joint lengths through the apex turn, the head-before-tail sequence in both directions, independent random streams for each species, staggered overlapping appearances, left-to-right wave travel, and wave timer start/stop and interval changes.
 
 The automatic checks do not physically lock the computer, move the Dock, change monitors, or click your other apps. Use the visual steps above for those behaviors.
 

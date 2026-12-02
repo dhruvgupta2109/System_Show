@@ -120,8 +120,9 @@ import PokeShowCore
         switch species {
         case .gyarados:
             let path = BreachSpine(trajectory: trajectory)
-            spine = path; lifetime = path.lifetime
-            rig = GyaradosRig(spine: path, size: size, source: art.models[species]!); sprite = nil
+            let serpent = GyaradosRig(spine: path, source: art.models[species]!)
+            spine = path; lifetime = serpent.lifetime
+            rig = serpent; sprite = nil
         case .lapras:
             spine = nil; lifetime = trajectory.duration + 0.1
             rig = LaprasRig(trajectory: trajectory, size: size, source: art.models[species]!); sprite = nil

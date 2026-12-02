@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 cd "$(dirname "$0")"
-zsh make_app.sh "${1:-1.2.0}"
+zsh make_app.sh "${1:-1.2.3}"
 mkdir -p "$HOME/Applications"
 if pgrep -f "$HOME/Applications/PokeShow.app/Contents/MacOS/PokeShow" >/dev/null; then
   print -u2 "Quit Poke Show from its wave menu, then run install.sh again."

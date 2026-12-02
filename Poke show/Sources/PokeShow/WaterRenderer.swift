@@ -14,8 +14,6 @@ import PokeShowCore
     private let baselineUniform = SKUniform(name: "u_baseline", float: 90)
     private let impactUniforms = (0..<6).map { SKUniform(name: "u_hit\($0)", vectorFloat4: SIMD4<Float>(0, -100, 0, 0)) }
     private let swellUniforms = (0..<2).map { SKUniform(name: "u_swell\($0)", vectorFloat4: .zero) }
-    private let curls = [SKShapeNode(), SKShapeNode()]
-    private let breakers = [SKShapeNode(), SKShapeNode()]
     init(parent: SKNode) {
         let impacts = (0..<6).map { "wave += impact(x, u_hit\($0), u_clock);" }.joined(separator: "\n")
         shader = SKShader(source: """
@@ -64,13 +62,6 @@ import PokeShowCore
         foam.strokeColor = NSColor(calibratedRed: 0.88, green: 1, blue: 1, alpha: 0.8)
         foam.lineWidth = 1.8; foam.zPosition = 21
         parent.addChild(crest); parent.addChild(foam)
-        for i in 0..<2 {
-            curls[i].fillColor = NSColor(calibratedRed: 0.12, green: 0.69, blue: 0.76, alpha: 0.9)
-            curls[i].strokeColor = .clear; curls[i].zPosition = 22; parent.addChild(curls[i])
-            breakers[i].fillColor = .clear
-            breakers[i].strokeColor = NSColor(calibratedRed: 0.88, green: 1, blue: 1, alpha: 0.93)
-            breakers[i].lineWidth = 2.2; breakers[i].zPosition = 23; parent.addChild(breakers[i])
-        }
         airMask.fillColor = .white; airMask.strokeColor = .white; airMask.lineWidth = 0
     }
     func update(size: CGSize, baseline: Double, time: Double, impacts: [Impact], waves: [TravelingWave]) {
@@ -83,36 +74,10 @@ import PokeShowCore
         for i in 0..<2 {
             guard i < waves.count else {
                 swellUniforms[i].vectorFloat4Value = .zero
-                curls[i].path = nil; breakers[i].path = nil; continue
+                continue
             }
             let wave = waves[i], x = wave.center(at: time)
             swellUniforms[i].vectorFloat4Value = SIMD4(Float(x), Float(wave.amplitude), Float(wave.width), 1)
-            let y = OceanSurface.height(x: x, time: time, baseline: baseline, impacts: impacts, waves: waves)
-            let roll = 0.75 + 0.25 * sin((time - wave.born) * 3.4)
-            let h = wave.amplitude * 0.43
-            let curl = CGMutablePath()
-            curl.move(to: CGPoint(x: x - 33, y: y - 3))
-            curl.addCurve(to: CGPoint(x: x + 26, y: y - 5),
-                          control1: CGPoint(x: x - 10, y: y + h * roll),
-                          control2: CGPoint(x: x + 28, y: y + h * roll + 3))
-            curl.addCurve(to: CGPoint(x: x + 6, y: y - 2),
-                          control1: CGPoint(x: x + 29, y: y - 15),
-                          control2: CGPoint(x: x + 8, y: y - 16))
-            curl.addQuadCurve(to: CGPoint(x: x - 33, y: y - 3), control: CGPoint(x: x + 7, y: y + 7))
-            curl.closeSubpath(); curls[i].path = curl
-            let cap = CGMutablePath()
-            cap.move(to: CGPoint(x: x - 35, y: y - 2))
-            cap.addCurve(to: CGPoint(x: x + 25, y: y - 5),
-                         control1: CGPoint(x: x - 10, y: y + h * roll),
-                         control2: CGPoint(x: x + 28, y: y + h * roll + 3))
-            cap.addQuadCurve(to: CGPoint(x: x + 9, y: y - 8), control: CGPoint(x: x + 25, y: y - 17))
-            for j in 0..<8 {
-                let dx = Double(j) * 7 - 36
-                let py = y - 2 - Double(j % 3) * 2 + sin(time * 8 + Double(j)) * 1.3
-                cap.move(to: CGPoint(x: x + dx, y: py))
-                cap.addLine(to: CGPoint(x: x + dx + 3, y: py + 1))
-            }
-            breakers[i].path = cap
         }
         for i in 0..<6 {
             impactUniforms[i].vectorFloat4Value = i < impacts.count

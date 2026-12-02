@@ -129,18 +129,24 @@ private func matrix(_ r: simd_float3x3, position p: SIMD3<Float>) -> simd_float4
 
 @MainActor final class GyaradosRig: ModelRig {
     let spine: BreachSpine
+    let lifetime: Double
     private let tailMarker = SKNode()
     override var tailContact: SKNode? { tailMarker }
     private var chain: [SCNNode] = []
-    private var offsets: [String: Double] = [:]
+    private var linkLengths: [Double] = []
     private var originalForward: [String: SIMD3<Float>] = [:]
     private var ordered: [SCNNode] = []
     private var modelScale: Float = 1
     private var side = SIMD3<Float>(1, 0, 0)
     private let frameCenter: CGPoint
+    private(set) var jointConnectionError = 0.0
+    private(set) var scaleDistortion = 0.0
 
-    init(spine: BreachSpine, size: Double, source: SCNSceneSource) {
+    init(spine: BreachSpine, source: SCNSceneSource) {
         self.spine = spine
+        // Keep the original model proportions; only joint rotations shape the breach.
+        let speed = spine.trajectory.velocity(at: spine.trajectory.duration)
+        lifetime = spine.trajectory.duration + (spine.bodyLength + 120) / hypot(speed.dx, speed.dy)
         frameCenter = CGPoint(x: spine.trajectory.startX + spine.trajectory.distance / 2,
                               y: spine.trajectory.startY + spine.trajectory.rise / 2)
         super.init(source: source, viewportSize: CGSize(width: abs(spine.trajectory.distance) + 420,
@@ -150,16 +156,23 @@ private func matrix(_ r: simd_float3x3, position p: SIMD3<Float>) -> simd_float4
             + (1...9).map { "Tail\($0)" }
         chain = names.compactMap { bones[$0] }
         precondition(chain.count == names.count, "Gyarados skeleton is incomplete")
-        var length = 0.0
-        for (i, bone) in chain.enumerated() {
-            if i > 0 { length += Double(simd_distance(bone.simdWorldPosition, chain[i - 1].simdWorldPosition)) }
-            offsets[bone.name!] = length
-            var previous = max(0, i - 1), next = min(chain.count - 1, i + 1)
-            while previous > 0 && simd_distance(chain[previous].simdWorldPosition, bone.simdWorldPosition) < 0.000001 { previous -= 1 }
-            while next < chain.count - 1 && simd_distance(chain[next].simdWorldPosition, bone.simdWorldPosition) < 0.000001 { next += 1 }
-            originalForward[bone.name!] = simd_normalize(chain[previous].simdWorldPosition - chain[next].simdWorldPosition)
+        let snout = bones["UpperBeak"]!.simdWorldPosition
+        var lengths = [Double(simd_distance(snout, chain[0].simdWorldPosition))]
+        for i in 1..<chain.count {
+            lengths.append(Double(simd_distance(chain[i].simdWorldPosition, chain[i - 1].simdWorldPosition)))
         }
-        modelScale = Float(spine.bodyLength / length)
+        modelScale = Float(spine.bodyLength / lengths.reduce(0, +))
+        linkLengths = lengths.map { $0 * Double(modelScale) }
+        for (i, bone) in chain.enumerated() {
+            // Use the actual outgoing joint axis, not a central tangent that changes
+            // the child's attachment point when a curved rest skeleton is straightened.
+            let forward: SIMD3<Float>
+            if i == 0 { forward = snout - bone.simdWorldPosition }
+            else if i < 7 { forward = chain[i - 1].simdWorldPosition - bone.simdWorldPosition }
+            else if i < chain.count - 1 { forward = chain[i + 1].simdWorldPosition - bone.simdWorldPosition }
+            else { forward = bone.simdWorldPosition - chain[i - 1].simdWorldPosition }
+            originalForward[bone.name!] = simd_normalize(forward)
+        }
         character.simdScale = SIMD3(repeating: modelScale)
         if let left = restWorld["LEar"], let right = restWorld["REar"] {
             side = simd_normalize(SIMD3(left.columns.3.x - right.columns.3.x,
@@ -171,24 +184,47 @@ private func matrix(_ r: simd_float3x3, position p: SIMD3<Float>) -> simd_float4
     override func animate(age: Double, phase: Double) {
         beginPose()
         let distance = spine.headDistance(at: age), origin = spine.position(at: distance)
+        let tangent = spine.tangent(at: distance)
+        let head = CGPoint(x: origin.x - tangent.dx * linkLengths[0], y: origin.y - tangent.dy * linkLengths[0])
+        var positions = [head]
+        var sampleDistance = distance - linkLengths[0]
+        for i in 1..<chain.count {
+            let next = spine.followingJoint(behind: sampleDistance, point: positions.last!, separation: linkLengths[i])
+            positions.append(next.position); sampleDistance = next.distance
+        }
         let direction: Float = spine.trajectory.distance >= 0 ? 1 : -1
         var desired: [String: simd_float4x4] = [:]
-        for bone in chain {
-            let name = bone.name!, s = distance - offsets[name]! * Double(modelScale)
-            let p = spine.position(at: s), tangent = spine.tangent(at: s)
-            let forward = SIMD3<Float>(Float(tangent.dx), Float(tangent.dy), 0)
+        for (i, bone) in chain.enumerated() {
+            let name = bone.name!, p = positions[i]
+            let towards: CGPoint
+            if i == 0 { towards = origin }
+            else if i < 7 { towards = positions[i - 1] }
+            else if i < chain.count - 1 { towards = positions[i + 1] }
+            else { towards = CGPoint(x: p.x + p.x - positions[i - 1].x, y: p.y + p.y - positions[i - 1].y) }
+            let forward = simd_normalize(SIMD3<Float>(Float(towards.x - p.x), Float(towards.y - p.y), 0))
             let hint = SIMD3<Float>(0.18 * direction, 0, -direction)
             let newSide = simd_normalize(hint - forward * simd_dot(hint, forward))
             let oldForward = originalForward[name]!
             let oldSide = simd_normalize(side - oldForward * simd_dot(side, oldForward))
             let oldBasis = simd_float3x3(oldSide, simd_cross(oldForward, oldSide), oldForward)
             let newBasis = simd_float3x3(newSide, simd_cross(forward, newSide), forward)
-            let delta = newBasis * oldBasis.transpose
-            let r = delta * rotation(restWorld[name]!)
+            let r = newBasis * oldBasis.transpose * rotation(restWorld[name]!)
             let position = SIMD3<Float>(Float(p.x - origin.x) / modelScale, Float(p.y - origin.y) / modelScale, 0)
             desired[name] = matrix(r, position: position)
         }
         for bone in ordered { bone.simdWorldTransform = character.simdWorldTransform * desired[bone.name!]! }
+        for bone in chain {
+            let basis = rotation(bone.simdWorldTransform)
+            for axis in [basis.columns.0, basis.columns.1, basis.columns.2] {
+                scaleDistortion = max(scaleDistortion, abs(Double(simd_length(axis) / modelScale) - 1))
+            }
+        }
+        // Child pivots must stay at their bind-pose attachment, including during the apex turn.
+        for bone in chain where chain.contains(where: { $0 === bone.parent }) {
+            let rest = restLocal[bone.name!]!.columns.3
+            let expected = SIMD3(rest.x, rest.y, rest.z)
+            jointConnectionError = max(jointConnectionError, Double(simd_distance(bone.simdPosition, expected) * modelScale))
+        }
         bend("LowerBeak", angle: sin(age * 4 + phase) * 0.06, axis: SIMD3(1, 0, 0))
         for name in bones.keys where name.contains("FeelerA") {
             bend(name, angle: sin(age * 4 + Double(name.last?.wholeNumberValue ?? 0)) * 0.035, axis: SIMD3(0, 1, 0))

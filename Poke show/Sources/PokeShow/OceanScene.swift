@@ -21,6 +21,9 @@ import PokeShowCore
     private(set) var completedSerpentCycles = 0
     private(set) var tailBreaches = 0
     private(set) var renderedModels: Set<Species> = []
+    private(set) var maximumSerpentJointError = 0.0
+    private(set) var maximumSerpentPathError = 0.0
+    private(set) var maximumSerpentScaleDistortion = 0.0
     private(set) var time = 0.0
     var baseline = 90.0
     var targetBaseline = 90.0
@@ -89,6 +92,11 @@ import PokeShowCore
             let finished = jump.update(time: time, baseline: baseline, art: art)
             if jump.modelRig?.renderedVisiblePixels == true { renderedModels.insert(jump.species) }
             let p = jump.contactPoint
+            if let serpent = jump.modelRig as? GyaradosRig {
+                maximumSerpentJointError = max(maximumSerpentJointError, serpent.jointConnectionError)
+                maximumSerpentScaleDistortion = max(maximumSerpentScaleDistortion, serpent.scaleDistortion)
+                maximumSerpentPathError = max(maximumSerpentPathError, hypot(p.x - jump.node.position.x, p.y - jump.node.position.y))
+            }
             let above = p.y > surface(p.x)
             if !jump.exited && above {
                 jump.exited = true
@@ -151,20 +159,20 @@ import PokeShowCore
         guard size.width > radius * 2 + 20 else { return false }
         for _ in 0..<14 {
             let direction = random.value(0...1) > 0.5 ? 1.0 : -1.0
-            let travel: ClosedRange<Double> = species == .gyarados ? 520...720 : (species == .magikarp ? 55...105 : 90...210)
+            let travel: ClosedRange<Double> = species == .gyarados ? 360...460 : (species == .magikarp ? 55...105 : 90...210)
             let distance = random.value(travel)
             let x: Double, end: Double
             if let lane {
                 let center = laneWidth * (Double(lane) + 0.5)
-                let span = species == .gyarados ? min(size.width * 0.42, 620) : max(15, laneWidth - scale - 20)
+                let span = species == .gyarados ? min(size.width * 0.27, 400) : max(15, laneWidth - scale - 20)
                 x = center - direction * span * 0.5; end = center + direction * span * 0.5
             } else {
                 x = random.value(radius...(size.width - radius))
                 end = min(max(x + direction * distance, radius), size.width - radius)
-                if abs(end - x) < (species == .gyarados ? 420 : 35) { continue }
+                if abs(end - x) < (species == .gyarados ? 330 : 35) { continue }
             }
             let height = min(random.value(species.height), max(25, size.height - baseline - scale * 0.7 - 30))
-            let y = baseline - scale * 0.7 - 10
+            let y = species == .gyarados ? baseline - scale * 0.35 - 8 : baseline - scale * 0.7 - 10
             let path = JumpTrajectory(startX: x, startY: y, distance: end - x, rise: baseline + height - y)
             let born = time + delay
             var blocked = false
@@ -218,6 +226,8 @@ import PokeShowCore
          "peakParticles": peakParticles, "loadedArtwork": art.textures.count,
          "travelingWaves": waveCount, "tailOrderingPassed": tailOrderingPassed, "completedSerpents": completedSerpents,
          "completedSerpentCycles": completedSerpentCycles, "tailBreaches": tailBreaches,
+         "maximumSerpentJointError": maximumSerpentJointError, "maximumSerpentPathError": maximumSerpentPathError,
+         "maximumSerpentScaleDistortion": maximumSerpentScaleDistortion,
          "rendered3DModels": renderedModels.map(\.rawValue).sorted(), "bundled3DModels": art.models.count,
          "baselinePoints": baseline, "displayWidth": size.width, "displayHeight": size.height]
     }

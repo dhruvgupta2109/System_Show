@@ -5,11 +5,11 @@ public enum Species: String, CaseIterable, Codable, Sendable {
     case magikarp, gyarados, lapras, mantine, finizen
     public var name: String { rawValue.capitalized }
     public var size: Double {
-        switch self { case .magikarp: return 65; case .gyarados: return 235
-        case .lapras: return 125; case .mantine: return 110; case .finizen: return 90 }
+        switch self { case .magikarp: return 65; case .gyarados: return 88
+        case .lapras: return 150; case .mantine: return 132; case .finizen: return 90 }
     }
     public var height: ClosedRange<Double> {
-        switch self { case .magikarp: return 35...75; case .gyarados: return 240...400
+        switch self { case .magikarp: return 35...75; case .gyarados: return 90...140
         case .lapras: return 65...120; case .mantine: return 110...190; case .finizen: return 100...180 }
     }
     public var wait: ClosedRange<Double> {

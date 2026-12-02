@@ -331,6 +331,8 @@ struct LaunchOptions {
                 && waterRendered && self.smokeControlsPassed
                 && self.scene.waveCount > 0 && self.scene.completedSerpentCycles > 0 && self.scene.tailOrderingPassed
                 && self.scene.renderedModels.count == 3
+                && self.scene.maximumSerpentJointError < 0.05 && self.scene.maximumSerpentPathError < 0.05
+                && self.scene.maximumSerpentScaleDistortion < 0.001
             report["passed"] = passed
             do {
                 let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])

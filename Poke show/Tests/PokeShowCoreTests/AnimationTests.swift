@@ -31,7 +31,7 @@ import CoreGraphics
         for t in stride(from: 0.0, through: jump.duration, by: 0.01) {
             let distance = spine.headDistance(at: t), point = spine.position(at: distance)
             let expected = jump.position(at: t)
-            #expect(hypot(point.x - expected.x, point.y - expected.y) < 0.03)
+            #expect(hypot(point.x - expected.x, point.y - expected.y) < 0.0000001)
             let behind = spine.position(at: distance - 20)
             #expect(hypot(point.x - behind.x, point.y - behind.y) <= 20.01)
             #expect(hypot(point.x - behind.x, point.y - behind.y) > 19.5)
@@ -39,6 +39,44 @@ import CoreGraphics
             #expect(abs(hypot(tangent.dx, tangent.dy) - 1) < 0.0001)
         }
         #expect(spine.bodyLength > spine.length)
+    }
+    @Test func serpentArcIsSymmetricWithAHorizontalApex() {
+        for direction in [-1.0, 1.0] {
+            let jump = JumpTrajectory(startX: 600, startY: -40, distance: direction * 450, rise: 330)
+            let spine = BreachSpine(trajectory: jump)
+            let peakDistance = spine.headDistance(at: jump.apexTime)
+            let peak = spine.position(at: peakDistance), tangent = spine.tangent(at: peakDistance)
+            #expect(abs(peak.x - (jump.startX + jump.distance / 2)) < 0.0000001)
+            #expect(abs(peak.y - (jump.startY + jump.rise)) < 0.0000001)
+            #expect(abs(tangent.dy) < 0.0000001)
+            #expect(abs(tangent.dx - direction) < 0.0000001)
+            for fraction in stride(from: 0.05, through: 0.45, by: 0.05) {
+                let a = spine.position(at: spine.headDistance(at: jump.duration * fraction))
+                let b = spine.position(at: spine.headDistance(at: jump.duration * (1 - fraction)))
+                #expect(abs(a.y - b.y) < 0.0000001)
+                #expect(abs((a.x + b.x) / 2 - peak.x) < 0.0000001)
+                let u = (a.x - jump.startX) / jump.distance
+                #expect(abs(a.y - (jump.startY + 4 * jump.rise * u * (1 - u))) < 0.0000001)
+            }
+        }
+    }
+    @Test func connectedJointsKeepTheirLengthThroughTheApexTurn() {
+        for direction in [-1.0, 1.0] {
+            let jump = JumpTrajectory(startX: 600, startY: -40, distance: direction * 390, rise: 400)
+            let spine = BreachSpine(trajectory: jump)
+            for age in stride(from: jump.apexTime - 0.6, through: jump.apexTime + 0.6, by: 0.04) {
+                let distance = spine.headDistance(at: age), nose = spine.position(at: distance)
+                let tangent = spine.tangent(at: distance)
+                var point = CGPoint(x: nose.x - tangent.dx * 45, y: nose.y - tangent.dy * 45)
+                var sample = distance - 45
+                for length in [24.0, 42, 36, 45, 48, 50, 0, 42, 38, 35, 32] {
+                    let next = spine.followingJoint(behind: sample, point: point, separation: length)
+                    #expect(abs(hypot(next.position.x - point.x, next.position.y - point.y) - length) < 0.00001)
+                    #expect(next.distance <= sample)
+                    sample = next.distance; point = next.position
+                }
+            }
+        }
     }
     @Test func speciesHaveIndependentRandomStreamsAndStaggeredStartup() {
         var a = JumpScheduler(seed: 42), b = JumpScheduler(seed: 42)
