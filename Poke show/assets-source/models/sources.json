@@ -1,0 +1,37 @@
+[
+  {
+    "path": "gyarados/gyarados.glb",
+    "url": "https://raw.githubusercontent.com/Pokemon-3D-api/assets/main/models/opt/regular/130.glb",
+    "sha256": "48153f4695ca4dc3b8d66e1cfef8a0c49fa4e647a6d657c1194c753d44dc591b"
+  },
+  {
+    "path": "lapras/Lapras.fbx",
+    "url": "https://raw.githubusercontent.com/PoGo-Devs/PoGo-3D-Assets/master/Pokemon-Gen1/131_Lapras/Lapras.fbx",
+    "sha256": "c9d6d0448707dd62e216e2c0ac5172e835f6431edfea28d1f5ab676a82a9e9b5"
+  },
+  {
+    "path": "lapras/tex/0131_Body.png",
+    "url": "https://raw.githubusercontent.com/PoGo-Devs/PoGo-3D-Assets/master/Pokemon-Gen1/131_Lapras/tex/0131_Body.png",
+    "sha256": "affe2cedf061de7126b742abd2539415655f3ba057e12ea7fbe64c8a073f4da1"
+  },
+  {
+    "path": "lapras/tex/0131_Eyes.png",
+    "url": "https://raw.githubusercontent.com/PoGo-Devs/PoGo-3D-Assets/master/Pokemon-Gen1/131_Lapras/tex/0131_Eyes.png",
+    "sha256": "94c2137334acdde99d471a9094143c1be913f4a09e6d72637427a55239623e83"
+  },
+  {
+    "path": "mantine/pm0226_00_Rig.fbx",
+    "url": "https://raw.githubusercontent.com/PokeMiners/pogo_assets/master/3D%20Assets/Pokemon/pm0226_00_Rig/pm0226_00_Rig.fbx",
+    "sha256": "e2a22ea87d9ab47adb6ecc4da461add14b93d4b0d41cfae84a3a807b2b181f0e"
+  },
+  {
+    "path": "mantine/pm0226_00_Face.png",
+    "url": "https://raw.githubusercontent.com/PokeMiners/pogo_assets/master/3D%20Assets/Pokemon/pm0226_00_Rig/pm0226_00_Face.png",
+    "sha256": "0554470ed65b19731e0e61cb21a57daf3da73d501f85b86670f0d409992de9ca"
+  },
+  {
+    "path": "mantine/pm0226_00_Body1.png",
+    "url": "https://raw.githubusercontent.com/PokeMiners/pogo_assets/master/3D%20Assets/Pokemon/pm0226_00_Rig/pm0226_00_Body1.png",
+    "sha256": "cbfbbd5607c535e5c74913da2cb166d0b86a432983b034399259abb586152487"
+  }
+]
