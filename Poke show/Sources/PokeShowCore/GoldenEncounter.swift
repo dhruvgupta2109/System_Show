@@ -61,6 +61,7 @@ public struct CapturedPokemon: Codable, Equatable {
     public let id: UUID
     public let species: Species
     public let variant: PokemonVariant
+    public let ballKind: PokeballKind
     public let size: Double
     public let phase: Double
     public let direction: Double
@@ -69,14 +70,16 @@ public struct CapturedPokemon: Codable, Equatable {
     public var name: String { variant.name(for: species) }
 
     public init(id: UUID, species: Species, variant: PokemonVariant = .normal, size: Double,
-                phase: Double, direction: Double, bodyLength: Double?, fraction: Double) {
+                phase: Double, direction: Double, bodyLength: Double?, fraction: Double, ballKind: PokeballKind = .poke) {
         self.id = id; self.species = species
         self.variant = species.canBeGolden ? variant : .normal
+        self.ballKind = self.variant == .golden ? .golden
+            : (ballKind.percent(for: species) > 0 ? ballKind : .poke)
         self.size = size; self.phase = phase; self.direction = direction
         self.bodyLength = bodyLength; self.fraction = fraction
     }
     private enum CodingKeys: String, CodingKey {
-        case id, species, variant, size, phase, direction, bodyLength, fraction
+        case id, species, variant, ballKind, size, phase, direction, bodyLength, fraction
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -87,6 +90,7 @@ public struct CapturedPokemon: Codable, Equatable {
                   phase: try values.decode(Double.self, forKey: .phase),
                   direction: try values.decode(Double.self, forKey: .direction),
                   bodyLength: try values.decodeIfPresent(Double.self, forKey: .bodyLength),
-                  fraction: try values.decode(Double.self, forKey: .fraction))
+                  fraction: try values.decode(Double.self, forKey: .fraction),
+                  ballKind: try values.decodeIfPresent(PokeballKind.self, forKey: .ballKind) ?? .poke)
     }
 }

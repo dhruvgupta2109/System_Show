@@ -31,7 +31,7 @@ Capture and release happen in the existing ocean, with no scene changes or cutsc
 
 Golden Magikarp and Golden Gyarados each have an independent random appearance in every ten-minute window of active simulation time. Each appointment falls between 30 seconds and 9 minutes 30 seconds into its window, with a separate random stream for each species. They use the normal species' size, movement, and animations. A rare encounter waits for a free jump slot and for another Pokémon of the same species to finish. Pause, screen sleep, and lock freeze both timers; restarting the app starts fresh windows. Species disabled in the menu do not produce golden encounters, and skipped windows never build up a backlog.
 
-Golden Magikarp uses official shiny artwork. Golden Gyarados uses a custom gold palette on the current skinned model. Capturing, saving, reopening, and releasing preserve a golden Pokémon's identity and appearance. Existing saved normal Pokémon remain compatible. Poké Balls still use the current red-and-white design while the proposed ball variants await approval.
+Golden Magikarp uses official shiny artwork. Golden Gyarados uses a custom gold palette on the current skinned model. Capturing, saving, reopening, and releasing preserve a golden Pokémon's identity and appearance. Existing saved normal Pokémon remain compatible. Golden Pokémon always receive a gold-and-white Golden Ball, including golden captures saved by older versions. Normal captures randomly select an appropriate ball for their species, and the chosen design is saved with the Pokémon.
 
 To test either golden Pokémon immediately, quit the running app from its wave menu, open a terminal in `Poke show`, and run:
 
@@ -41,24 +41,43 @@ zsh scripts/preview_golden.sh gyarados
 
 The isolated preview holds the golden Pokémon above water. Click it to run capture, then click its floating ball to release it. Quit that preview from the wave menu and repeat with `magikarp`. These previews use temporary test settings and do not change your captured collection. After testing, quit the preview and restart the installed app with `open "$HOME/Applications/PokeShow.app"` for normal random encounters. The previews also save `test-output/golden-gyarados.png` and `test-output/golden-magikarp.png`.
 
-### Poké Ball proposal — awaiting approval
+## Stats, collection and field guide
 
-Ball selection would be random within each species' allowed pool. The selected design would persist while the ball floats, across app restarts, and through release; capture would still always succeed. The source for designs and canonical uses is [Serebii's Poké Ball ItemDex](https://www.serebii.net/itemdex/list/pokeball.shtml).
+Click the circular **i** button at the bottom-left of the ocean, or choose **Stats & Field Guide…** from the wave menu. It remains available while the ocean is paused. The panel opens as a normal keyboard-accessible utility window; closing it returns focus to the app you were using. The desktop ocean itself continues to pass empty-area clicks through.
 
-| Proposed ball | Design | Eligible Pokémon | Reason |
-| --- | --- | --- | --- |
-| Poké Ball | Red / white | All five | Standard universal ball |
-| Great Ball | Blue with red panels | All five | General-purpose upgraded ball |
-| Ultra Ball | Black with yellow stripes | Gyarados, Lapras, Mantine | General-purpose high-performance ball, reserved here for the larger species |
-| Net Ball | Teal with a black net pattern | All five | All five are Water types |
-| Dive Ball | Blue with pale wave markings | All five | Appropriate to encounters in and on water |
-| Lure Ball | Blue with red and yellow markings | Magikarp, Gyarados | Fishing theme, assigned here to the fish/evolution pair |
-| Heavy Ball | Metal grey with blue studs | Gyarados, Lapras, Mantine | Their Pokédex weights are 235 kg, 220 kg, and 220 kg respectively |
-| Premier Ball | White with a red seam | All five | Rare commemorative design |
-| Luxury Ball | Black with gold trim and a red seam | All five | Rare premium design, suitable for any species |
-| Golden Ball (custom) | Metallic gold upper half / white lower half | Golden Magikarp, Golden Gyarados only | Guaranteed override for a golden capture |
+- **Stats** offers All Time and This Session views: normal/golden sightings, captures and releases by species, ball use and current holdings by design, golden catches, active time, waves (automatic/manual), splashes, peak airborne/held counts, capture stages, next-wave and next-golden countdowns, and performance details. All-time counters are saved locally, starting with this version; older occupied balls remain included in current holdings.
+- **Collection** shows every occupied ball with its Pokémon and variant image, ball design and animation stage. Release an individual Pokémon here, or use **Release All**. Release All includes captures still landing, queues them, resumes a paused ocean and staggers the normal emergence/dive animations. Other jumps wait while the release queue needs slots; the six-jump limit stays in place.
+- **Info** contains compact illustrated tables with shared borders for all five species, both golden variants and all ten ball designs. It explains normal jump timing/heights, Water/Flying/Ice types, timed golden rarity, eligibility, exact per-capture percentages and approximate “1 in N” ball odds. Gyarados uses the usual illustrated artwork; its golden entry is a render of the actual golden model.
+- **Options** contains pause/resume, normal previews, Show All Five, wave controls, activity, water height, species switches, economy mode and Dock tracking. These settings are shared with the wave menu.
 
-Weight references: [Gyarados](https://pokemondb.net/pokedex/gyarados), [Lapras](https://pokemondb.net/pokedex/lapras), [Mantine](https://pokemondb.net/pokedex/mantine). None of these proposed ball-design changes, including the golden top, are implemented yet.
+## Poké Balls
+
+The ball-design random stream is independent of Pokémon and wave timing. Every capture succeeds. Ball designs are preserved while opening/closing, falling, floating, reflecting on the water, saving, restarting and releasing. Golden captures always use the Golden Ball and never roll the normal pool. Old saves without a ball design load as a standard Poké Ball, or a Golden Ball for a golden occupant.
+
+Normal capture probabilities (each species column totals 100%):
+
+| Ball | Magikarp | Gyarados | Lapras | Mantine | Finizen |
+| --- | --- | --- | --- | --- | --- |
+| Poké Ball | 60% | 60% | 60% | 60% | 60% |
+| Great Ball | 12% | 10% | 10% | 10% | 15% |
+| Ultra Ball | — | 6% | 7% | 7% | — |
+| Net Ball | 10% | 8% | 9% | 9% | 12% |
+| Dive Ball | 8% | 7% | 8% | 8% | 10% |
+| Lure Ball | 7% | 3% | — | — | — |
+| Heavy Ball | — | 3% | 3% | 3% | — |
+| Premier Ball | 2% | 2% | 2% | 2% | 2% |
+| Luxury Ball | 1% | 1% | 1% | 1% | 1% |
+| Golden Ball | Golden variant: 100% | Golden variant: 100% | — | — | — |
+
+Net and Dive suit all five Water species. Lure is assigned to the fish/evolution pair. Heavy and Ultra are reserved for the larger species. The standard Poké Ball is selected for 60% of normal captures. Premier (1 in 50 normal captures) and Luxury (1 in 100) are rare universal designs. These are Poke Show's design-selection probabilities; the reference games' catch effects are used as themes. Designs and canonical uses are based on [Serebii's Poké Ball ItemDex](https://www.serebii.net/itemdex/list/pokeball.shtml). Weight references: [Gyarados](https://pokemondb.net/pokedex/gyarados), [Lapras](https://pokemondb.net/pokedex/lapras), [Mantine](https://pokemondb.net/pokedex/mantine).
+
+To test the panel and ball designs:
+
+1. Click **i**, open **Info**, and scroll through both illustrated tables. Check the per-species ball odds and guaranteed Golden Ball entry.
+2. Open **Options**, preview a normal Pokémon and close the panel. Catch it; inspect its ball in **Collection**. Repeated catches should produce different eligible designs.
+3. Catch several species and choose **Release All**. Each should emerge from its own ball and dive into the ocean. Repeat with the ocean paused; Release All should resume it.
+4. Pause, then click **i** again. The panel should still open. Compare All Time and This Session counters; paused time should not advance.
+5. Use the golden preview commands above to verify gold upper shells for both golden species. Quit and reopen the normal app with occupied balls to verify saved designs and all-time stats.
 
 ## Exact visual test
 
@@ -123,9 +142,9 @@ Quit any running copy of Poke Show from its wave menu first. From the project fo
 zsh test.sh
 ```
 
-This runs 23 core tests, packages the app, and runs three 16-second app tests: the desktop smoke test, normal capture/release, and golden capture/release. The tests exit by themselves. It exercises all five species, a complete Gyarados head/body/tail cycle, overlapping jumps, the menu's pause/resume actions, simulated wake while paused, water-height and economy controls, species toggles, wave controls, resource loading, and overlay configuration. It checks rendered pixels for the water and all three skinned models, verifies that the tail breaches after the head has reentered, and measures both skeleton attachment error and snout deviation from the parabola (each must stay below 0.05 points). It also verifies uniform model scale throughout the jump to catch stretched anatomy. It writes `test-output/smoke.json` and fails with a nonzero exit code if a check fails. Test mode does not change your saved settings or captured collection.
+This runs 27 core tests, packages the app, and runs four 16-second app tests: the desktop smoke test, normal capture/release, golden capture/release, and queued Release All. The tests exit by themselves. It exercises all five species, a complete Gyarados head/body/tail cycle, overlapping jumps, the menu's pause/resume actions, simulated wake while paused, water-height and economy controls, species toggles, wave controls, resource loading, and overlay configuration. It checks rendered pixels for the water and all three skinned models, verifies that the tail breaches after the head has reentered, and measures both skeleton attachment error and snout deviation from the parabola (each must stay below 0.05 points). It also verifies uniform model scale throughout the jump to catch stretched anatomy. It writes `test-output/smoke.json` and fails with a nonzero exit code if a check fails. Test mode does not change your saved settings or captured collection.
 
-The capture/release test clicks visible targets through the same dispatcher as native mouse input for all five species. It checks landing, wave-following drift, pause/resume, record serialization, selective mouse routing, and that the exact same five Pokémon identities finish their release dives. It writes `test-output/interaction.json`. The golden version repeats that sequence with Golden Magikarp and Golden Gyarados, verifies rendered gold pixels, checks backward compatibility with older saved captures, and confirms both golden identities survive serialization and release. Its report is `test-output/golden-interaction.json`. Four core golden-encounter tests simulate 100 ten-minute windows per species and cover independent scheduling, disabled species, occupied slots, retries, and missed-window handling.
+The capture/release test clicks visible targets through the same dispatcher as native mouse input for all five species. It checks landing, wave-following drift, pause/resume, record serialization, selective mouse routing, and that the exact same five Pokémon identities finish their release dives. It writes `test-output/interaction.json`. The golden version repeats that sequence with Golden Magikarp and Golden Gyarados, verifies rendered gold pixels, checks backward compatibility with older saved captures, and confirms both golden identities survive serialization and release. Its report is `test-output/golden-interaction.json`. These checks also verify ball identity/eligibility, golden-ball migration, saved ball design, lifetime counters, ten distinct rendered ball designs and the info target while paused. The Release All test exercises the same dashboard command, resumes a paused ocean, and verifies that all five identities finish their staggered dives; its report is `test-output/release-all.json`. Four ball tests check pool totals/restrictions, golden overrides, seeded selection frequencies and published odds. Four core golden-encounter tests simulate 100 ten-minute windows per species and cover independent scheduling, disabled species, occupied slots, retries, and missed-window handling.
 
 The core checks cover the ballistic apex and return, moving-water entry detection, wave continuity, ripple decay, pause/wake timing, coordinates on monitors with different origins, Dock-height fallback, deterministic scheduling, concurrency limits, disabled species, and the Magikarp/Gyarados height distinction.
 

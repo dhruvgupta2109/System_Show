@@ -16,6 +16,10 @@ struct LaunchOptions {
     var previewNative = false
     var previewHold = false
     var golden = false
+    var showControls = false
+    var releaseAllTest = false
+    var guideExportPath: String?
+    var ballExportPath: String?
     var interactionStage: String?
     var reportPath: String?
     var seed = UInt64.random(in: 0...UInt64.max)
@@ -41,6 +45,12 @@ struct LaunchOptions {
             case "--preview-native": previewNative = true
             case "--preview-hold": previewHold = true
             case "--preview-golden", "--golden-test": golden = true
+            case "--show-controls": showControls = true
+            case "--release-all-test": releaseAllTest = true
+            case "--export-golden-guide":
+                if i + 1 < arguments.count { i += 1; guideExportPath = arguments[i] }
+            case "--export-balls":
+                if i + 1 < arguments.count { i += 1; ballExportPath = arguments[i] }
             case "--report":
                 if i + 1 < arguments.count { i += 1; reportPath = arguments[i] }
             case "--seed":
@@ -78,10 +88,13 @@ struct LaunchOptions {
     private var smokeResumePassed = false
     private var smokeControlsPassed = false
     private var smokeTimeBeforePause = 0.0
+    private var dashboard: OceanDashboardController?
+    var dashboardPaused: Bool { userPaused }
 
     init(options: LaunchOptions) {
         self.options = options
-        settings = Settings(testing: options.smokeSeconds != nil || options.interactionSeconds != nil || options.previewPath != nil)
+        settings = Settings(testing: options.smokeSeconds != nil || options.interactionSeconds != nil || options.previewPath != nil
+                            || options.guideExportPath != nil || options.ballExportPath != nil)
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let layout = dock.layout(offset: settings.offset) else { fail("No connected display was found."); return }
@@ -106,6 +119,7 @@ struct LaunchOptions {
                 self.input.refresh()
             }
             setupMenu()
+            scene.showMenu = { [weak self] in self?.showDashboard() }
             observeLifecycle()
             layoutTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refreshLayout() }
@@ -113,11 +127,15 @@ struct LaunchOptions {
             if let seconds = options.smokeSeconds { configureSmoke(seconds: seconds) }
             if let seconds = options.interactionSeconds { configureInteractionTest(seconds: seconds) }
             if let path = options.previewPath { configurePreview(path: path) }
+            if let path = options.guideExportPath { exportGoldenGuide(path: path) }
+            if let path = options.ballExportPath { exportBallSheet(path: path) }
+            if options.showControls { showDashboard() }
         } catch { fail(error.localizedDescription) }
     }
     func applicationWillTerminate(_ notification: Notification) {
         layoutTimer?.invalidate()
         input?.stop(); scene?.captures?.save()
+        settings.saveStatistics()
         NSStatusBar.system.removeStatusItem(statusItem)
     }
     private func fail(_ message: String) {
@@ -178,6 +196,8 @@ struct LaunchOptions {
         let hint = item("Click Pokémon to catch · Click balls to release", action: nil)
         hint.isEnabled = false; menu.addItem(hint)
         menu.addItem(.separator())
+        menu.addItem(item("Stats & Field Guide…", action: #selector(showDashboard)))
+        menu.addItem(item("Release All Captured Pokémon", action: #selector(releaseAllPokemon)))
         pauseItem = item("Pause", action: #selector(togglePause), key: "p"); menu.addItem(pauseItem)
         menu.addItem(item("Show All Five", action: #selector(showAll), key: "s"))
         let previews = item("Preview One Pokémon", action: nil); let previewMenu = NSMenu()
@@ -246,6 +266,70 @@ struct LaunchOptions {
     @objc func togglePause() {
         userPaused.toggle()
         if userPaused { suspendRendering() } else { resumeRendering() }
+    }
+    @objc func showDashboard() {
+        if dashboard == nil { dashboard = OceanDashboardController(app: self) }
+        dashboard?.open()
+    }
+    @objc private func releaseAllPokemon() { performDashboardAction(.releaseAll) }
+    func performDashboardAction(_ action: DashboardAction) {
+        func animate() {
+            scene.previewFrozen = false
+            if userPaused { togglePause() }
+            resumeRendering()
+        }
+        switch action {
+        case .pause: togglePause()
+        case .releaseAll: animate(); scene.captures.releaseAll()
+        case .release(let id): animate(); scene.captures.releaseWhenReady(id)
+        case .wave: animate(); scene.sendWave()
+        case .showAll: animate(); scene.parade()
+        case .preview(let species): animate(); scene.preview(species)
+        case .activity(let activity): settings.activity = activity
+        case .offset(let offset): settings.offset = offset; refreshLayout()
+        case .waves(let enabled): settings.wavesEnabled = enabled
+        case .cadence(let cadence): settings.waveCadence = cadence
+        case .waveSize(let size): settings.waveSize = size
+        case .economy(let enabled): settings.economy = enabled; view.preferredFramesPerSecond = enabled ? 30 : 60
+        case .species(let species, let enabled):
+            if enabled { settings.enabled.insert(species) } else { settings.enabled.remove(species) }
+            scene.removeDisabled()
+        case .tracking: enableTracking()
+        case .quit: quit()
+        }
+        if let menu = statusItem.menu { menuNeedsUpdate(menu) }
+    }
+    private func writeImage(_ image: NSImage, path: String) {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let data = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { exit(3) }
+        do { try data.write(to: URL(fileURLWithPath: path), options: .atomic); print("Artwork saved: \(path)") }
+        catch { fail(error.localizedDescription) }
+        NSApp.terminate(nil)
+    }
+    private func exportGoldenGuide(path: String) {
+        let pathCurve = JumpTrajectory(startX: 0, startY: 0, distance: 390, rise: 140)
+        let rig = GyaradosRig(spine: BreachSpine(trajectory: pathCurve), source: scene.art.models[.gyarados]!)
+        rig.applyGoldenPalette(); rig.animate(age: 1.2, phase: 0)
+        let points = rig.bones.values.map { $0.simdWorldPosition }
+        let minX = points.map(\.x).min()!, maxX = points.map(\.x).max()!
+        let minY = points.map(\.y).min()!, maxY = points.map(\.y).max()!
+        rig.camera.simdPosition = SIMD3((minX + maxX) / 2, (minY + maxY) / 2, 2000)
+        rig.camera.camera!.orthographicScale = Double(max(maxX - minX, maxY - minY) + 220) / 2
+        writeImage(rig.renderer.snapshot(atTime: 1.2, with: CGSize(width: 600, height: 600),
+                                        antialiasingMode: .multisampling4X), path: path)
+    }
+    private func exportBallSheet(path: String) {
+        let image = NSImage(size: CGSize(width: 800, height: 350), flipped: false) { _ in
+            NSColor(calibratedWhite: 0.08, alpha: 1).setFill(); NSBezierPath(rect: CGRect(x:0,y:0,width:800,height:350)).fill()
+            for (index, kind) in PokeballKind.allCases.enumerated() {
+                let x = CGFloat(index % 5) * 160, y = CGFloat(1 - index / 5) * 175
+                BallArtwork.image(kind).draw(in: CGRect(x: x + 24, y: y + 36, width: 112, height: 112))
+                (kind.name as NSString).draw(at: CGPoint(x: x + 28, y: y + 13),
+                    withAttributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.white])
+            }
+            return true
+        }
+        writeImage(image, path: path)
     }
     @objc private func showAll() {
         if userPaused { togglePause() }
@@ -372,6 +456,7 @@ struct LaunchOptions {
         var goldenIDs: Set<UUID> = [], goldenArtworkPassed = !options.golden
         var normalPalettePassed = true, paletteChecks: [String: Bool] = [:]
         var legacyRecordsPassed = false
+        var ballKindsPassed = false, goldenBallMigrationPassed = false, infoWhilePausedPassed = false, releaseAllUsed = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             guard let self else { return }
             for species in Species.allCases {
@@ -404,20 +489,30 @@ struct LaunchOptions {
             floatingPassed = self.scene.captures.floatingCount == 5 && self.scene.captures.landings == 5
             pausePositions = Dictionary(uniqueKeysWithValues: self.scene.captures.encounters.map { ($0.record.id, $0.ball.position) })
             let records = self.settings.capturedBalls
+            ballKindsPassed = self.scene.captures.encounters.allSatisfy {
+                $0.ball.kind == $0.record.ballKind && ($0.record.variant == .golden
+                    ? $0.record.ballKind == .golden : $0.record.ballKind.percent(for: $0.record.species) > 0)
+            }
             if let encoded = try? JSONEncoder().encode(records), let decoded = try? JSONDecoder().decode([CapturedPokemon].self, from: encoded) {
                 persistencePassed = Set(decoded.map(\.id)) == captureIDs && records == decoded && decoded.count == 5
                     && Set(decoded.filter { $0.variant == .golden }.map(\.id)) == goldenIDs
                 // Version 1.3 collections have no variant field. They must still load as normal.
                 if var legacy = (try? JSONSerialization.jsonObject(with: encoded)) as? [[String: Any]] {
+                    for index in legacy.indices { legacy[index].removeValue(forKey: "ballKind") }
+                    if let v14Data = try? JSONSerialization.data(withJSONObject: legacy),
+                       let v14Records = try? JSONDecoder().decode([CapturedPokemon].self, from: v14Data) {
+                        goldenBallMigrationPassed = v14Records.allSatisfy { $0.ballKind == ($0.variant == .golden ? .golden : .poke) }
+                    }
                     for index in legacy.indices { legacy[index].removeValue(forKey: "variant") }
                     if let oldData = try? JSONSerialization.data(withJSONObject: legacy),
                        let oldRecords = try? JSONDecoder().decode([CapturedPokemon].self, from: oldData) {
-                        legacyRecordsPassed = oldRecords.count == 5 && oldRecords.allSatisfy { $0.variant == .normal }
+                        legacyRecordsPassed = oldRecords.count == 5 && oldRecords.allSatisfy { $0.variant == .normal && $0.ballKind == .poke }
                             && Set(oldRecords.map(\.id)) == captureIDs
                     }
                 }
             }
             self.togglePause()
+            infoWhilePausedPassed = self.input.route(at: self.scene.infoCenter) && self.scene.interactiveHit(at: self.scene.infoCenter)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.8) { [weak self] in
             guard let self else { return }
@@ -429,11 +524,15 @@ struct LaunchOptions {
             driftPassed = self.scene.captures.encounters.contains {
                 abs($0.ball.position.x - (pausePositions[$0.record.id]?.x ?? $0.ball.position.x)) > 0.5
             }
-            for ball in self.scene.captures.encounters {
+            if self.options.releaseAllTest {
+                self.togglePause()
+                self.performDashboardAction(.releaseAll)
+                releaseAllUsed = self.scene.captures.queuedCount == 5 && !self.scene.isPaused && !self.userPaused
+            } else { for ball in self.scene.captures.encounters {
                 let point = CGPoint(x: ball.ball.position.x, y: ball.ball.position.y + 5)
                 routingPassed = routingPassed && self.input.route(at: point) && !self.window.ignoresMouseEvents
                 if self.view.performClick(at: point) { releaseClicks += 1 }
-            }
+            } }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             guard let self else { return }
@@ -451,9 +550,20 @@ struct LaunchOptions {
             report["paletteChecks"] = paletteChecks
             report["goldenIdentityPassed"] = variantsPassed
             report["legacyCaptureRecordsPassed"] = legacyRecordsPassed
-            let passed = captureClicks == 5 && releaseClicks == 5 && identityPassed && floatingPassed
+            report["ballKindsPassed"] = ballKindsPassed
+            report["goldenBallMigrationPassed"] = goldenBallMigrationPassed
+            report["infoButtonWhilePausedPassed"] = infoWhilePausedPassed
+            report["releaseAllPassed"] = !self.options.releaseAllTest || releaseAllUsed
+            let statsPassed = self.settings.statistics.totalCaptures == 5 && self.settings.statistics.totalReleases == 5
+                && self.settings.statistics.ballsUsed.values.reduce(0, +) == 5
+                && self.settings.statistics.goldenCaptures == goldenIDs.count
+            report["statisticsPassed"] = statsPassed
+            report["ballArtworkPassed"] = Set(PokeballKind.allCases.compactMap { BallArtwork.image($0).tiffRepresentation }).count == 10
+            let passed = captureClicks == 5 && (self.options.releaseAllTest ? releaseAllUsed : releaseClicks == 5) && identityPassed && floatingPassed
                 && driftPassed && routingPassed && pausePassed && persistencePassed
                 && variantsPassed && goldenArtworkPassed && normalPalettePassed && legacyRecordsPassed
+                && ballKindsPassed && goldenBallMigrationPassed && infoWhilePausedPassed && statsPassed
+                && report["ballArtworkPassed"] as? Bool == true
                 && self.settings.capturedBalls.isEmpty && self.scene.captures.encounters.isEmpty
                 && !self.window.canBecomeKey && self.scene.tailOrderingPassed
             report["passed"] = passed

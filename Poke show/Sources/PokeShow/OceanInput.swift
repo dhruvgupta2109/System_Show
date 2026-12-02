@@ -8,6 +8,7 @@ import SpriteKit
 
 @MainActor final class OceanView: SKView {
     private var accessibilityTargets: [UUID: OceanTargetElement] = [:]
+    private let infoID = UUID()
     var onInteraction: (() -> Void)?
     var onPointerMoved: (() -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -22,7 +23,7 @@ import SpriteKit
     override func mouseMoved(with event: NSEvent) { onPointerMoved?() }
     override func mouseDragged(with event: NSEvent) { onPointerMoved?() }
     override func accessibilityChildren() -> [Any]? {
-        guard let ocean = scene as? OceanScene, let window, !isPaused && !ocean.isPaused else { return [] }
+        guard let ocean = scene as? OceanScene, let window else { return [] }
         var elements: [OceanTargetElement] = []
         var visibleIDs: Set<UUID> = []
         func add(_ id: UUID, _ label: String, point: CGPoint, action: @escaping () -> Bool) {
@@ -35,6 +36,10 @@ import SpriteKit
             element.setAccessibilityParent(self); element.setAccessibilityFrame(window.convertToScreen(rect))
             element.press = action; elements.append(element)
         }
+        add(infoID, "Poke Show stats and info", point: ocean.infoCenter) { [weak self] in
+            self?.performClick(at: ocean.infoCenter) ?? false
+        }
+        if isPaused || ocean.isPaused { return elements }
         if ocean.captures.canCapture {
             for pokemon in ocean.jumps where ocean.time - pokemon.born > (pokemon.releasedFromBall ? 0.55 : 0.03) {
                 guard let point = pokemon.visibleHitPoint(art: ocean.art, surface: ocean.surface, sceneSize: ocean.size) else { continue }
@@ -47,7 +52,7 @@ import SpriteKit
         }
         for actor in ocean.captures.encounters where actor.clickable {
             let point = CGPoint(x: actor.ball.position.x, y: actor.ball.position.y + 5)
-            add(actor.record.id, "Release \(actor.record.name) from Poké Ball", point: point) { [weak self, weak actor] in
+            add(actor.record.id, "Release \(actor.record.name) from \(actor.record.ballKind.name)", point: point) { [weak self, weak actor] in
                 guard let self, let actor else { return false }
                 return self.performClick(at: CGPoint(x: actor.ball.position.x, y: actor.ball.position.y + 5))
             }
@@ -80,7 +85,7 @@ import SpriteKit
     }
     @discardableResult func route(at point: CGPoint) -> Bool {
         guard let window, let view, let scene else { return false }
-        let hit = !view.isPaused && scene.interactiveHit(at: point)
+        let hit = scene.infoHit(point) || (!view.isPaused && scene.interactiveHit(at: point))
         if window.ignoresMouseEvents == hit { window.ignoresMouseEvents = !hit }
         return hit
     }

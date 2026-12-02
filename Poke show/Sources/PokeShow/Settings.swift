@@ -5,6 +5,11 @@ import PokeShowCore
     static let shared = Settings()
     private let store = UserDefaults.standard
     private let testing: Bool
+    var temporarySession: Bool { testing }
+    var statistics: ShowStatistics
+    func saveStatistics() {
+        if !testing, let data = try? JSONEncoder().encode(statistics) { store.set(data, forKey: "statistics") }
+    }
     var capturedBalls: [CapturedPokemon] {
         didSet { if !testing, let data = try? JSONEncoder().encode(capturedBalls) { store.set(data, forKey: "capturedBalls") } }
     }
@@ -17,6 +22,9 @@ import PokeShowCore
     var waveSize: WaveSize { didSet { if !testing { store.set(waveSize.rawValue, forKey: "waveSize") } } }
     init(testing: Bool = false) {
         self.testing = testing
+        statistics = testing ? ShowStatistics() : (store.data(forKey: "statistics").flatMap {
+            try? JSONDecoder().decode(ShowStatistics.self, from: $0)
+        } ?? ShowStatistics())
         capturedBalls = testing ? [] : (store.data(forKey: "capturedBalls").flatMap { try? JSONDecoder().decode([CapturedPokemon].self, from: $0) } ?? [])
         if testing {
             activity = .lively; offset = 20; economy = false; enabled = Set(Species.allCases)

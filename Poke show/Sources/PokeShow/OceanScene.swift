@@ -5,6 +5,15 @@ import PokeShowCore
 @MainActor final class OceanScene: SKScene {
     let settings: Settings
     let art: PokemonArt
+    let seed: UInt64
+    private(set) var sessionStatistics = ShowStatistics()
+    var showMenu: (() -> Void)?
+    let infoCenter = CGPoint(x: 28, y: 28)
+    func infoHit(_ point: CGPoint) -> Bool { hypot(point.x - infoCenter.x, point.y - infoCenter.y) <= 17 }
+    func updateStatistics(_ change: (inout ShowStatistics) -> Void) {
+        change(&settings.statistics); change(&sessionStatistics)
+    }
+    var nextGoldens: [Species: Double] { goldenTimer.next.mapValues { max(0, $0 - time) } }
     private(set) var water: WaterRenderer!
     private(set) var effects: SplashEffects!
     private(set) var captures: CaptureSystem!
@@ -41,7 +50,7 @@ import PokeShowCore
     private(set) var frames = 0
 
     init(size: CGSize, settings: Settings, art: PokemonArt, seed: UInt64) {
-        self.settings = settings; self.art = art
+        self.settings = settings; self.art = art; self.seed = seed
         random = SeededRandom(seed: seed); scheduler = JumpScheduler(seed: seed)
         goldenTimer = GoldenEncounterTimer(seed: seed)
         waveTimer = WaveTimer(seed: seed)
@@ -57,6 +66,14 @@ import PokeShowCore
         addChild(air)
         effects = SplashEffects(parent: self)
         captures = CaptureSystem(scene: self, air: air)
+        let info = SKShapeNode(circleOfRadius: 15)
+        info.position = infoCenter; info.zPosition = 100
+        info.fillColor = NSColor(calibratedRed: 0.04, green: 0.14, blue: 0.20, alpha: 0.9)
+        info.strokeColor = NSColor.white.withAlphaComponent(0.65); info.lineWidth = 1
+        let label = SKLabelNode(fontNamed: "HelveticaNeue-Medium")
+        label.text = "i"; label.fontSize = 20; label.fontColor = .white
+        label.verticalAlignmentMode = .center; label.position.y = 0.5
+        info.addChild(label); addChild(info)
         renderWater()
     }
     override func didChangeSize(_ oldSize: CGSize) {
@@ -75,19 +92,21 @@ import PokeShowCore
     }
     func renderWater() { water?.update(size: size, baseline: baseline, time: time, impacts: impacts, waves: waves) }
     var nextWaveIn: Double? { settings.wavesEnabled ? waveTimer.nextTime.map { max(0, $0 - time) } : nil }
-    func sendWave() {
+    func sendWave(automatic: Bool = false) {
         if waves.count >= 2 { waves.removeFirst() }
         waves.append(TravelingWave(born: time, amplitude: settings.waveSize.amplitude,
                                    width: random.value(76...100), speed: random.value(180...225)))
         waveCount += 1
+        updateStatistics { if automatic { $0.automaticWaves += 1 } else { $0.manualWaves += 1 } }
         waveTimer.sentManually(at: time, cadence: settings.waveCadence)
     }
     func step(dt: Double) {
         time += dt; frames += 1
+        updateStatistics { $0.activeSeconds += dt }
         baseline += (targetBaseline - baseline) * (1 - exp(-dt * 3))
         impacts.removeAll { time - $0.born > 4 }
         waves.removeAll { $0.finished(at: time, displayWidth: size.width) }
-        if waveTimer.due(at: time, enabled: settings.wavesEnabled, cadence: settings.waveCadence) { sendWave() }
+        if waveTimer.due(at: time, enabled: settings.wavesEnabled, cadence: settings.waveCadence) { sendWave(automatic: true) }
         if showcase && time >= nextParade { parade(); nextParade = time + 13 }
         var launchedGolden = false
         if !showcase && !captures.hasPendingRelease,
@@ -160,9 +179,11 @@ import PokeShowCore
         effects.update(time: time, surface: { self.surface($0) })
         renderWater()
         peakActive = max(peakActive, jumps.filter { $0.active }.count)
+        updateStatistics { $0.peakAirborne = max($0.peakAirborne, self.jumps.filter { $0.active }.count) }
         peakParticles = max(peakParticles, effects.particleCount)
     }
     func interactiveHit(at point: CGPoint) -> Bool {
+        if infoHit(point) { return true }
         guard !isPaused, point.x >= 0, point.x <= size.width, point.y < size.height,
               point.y > surface(point.x), captures != nil else { return false }
         if captures.hitBall(at: point) != nil { return true }
@@ -171,6 +192,7 @@ import PokeShowCore
         }
     }
     @discardableResult func handleClick(at point: CGPoint) -> Bool {
+        if infoHit(point) { showMenu?(); return true }
         guard interactiveHit(at: point) else { return false }
         if let ball = captures.hitBall(at: point) { captures.release(ball); return true }
         guard let jump = jumps.sorted(by: { $0.node.zPosition > $1.node.zPosition }).first(where: {
@@ -207,6 +229,7 @@ import PokeShowCore
         return true
     }
     private func impact(x: Double, power: Double, entry: Bool) {
+        updateStatistics { $0.splashes += 1 }
         let y = surface(x)
         impacts.append(Impact(x: x, born: time, power: power))
         if impacts.count > 6 { impacts.removeFirst() }
@@ -256,6 +279,7 @@ import PokeShowCore
             air.addChild(jump.node); jumps.append(jump)
             effects.ripple(x: x, time: time, power: 0.6)
             counts[species.rawValue, default: 0] += 1
+            updateStatistics { $0.saw(species, variant: jump.variant) }
             if jump.variant == .golden { goldenCounts[species.rawValue, default: 0] += 1 }
             return true
         }

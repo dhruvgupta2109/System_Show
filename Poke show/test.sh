@@ -13,4 +13,5 @@ mkdir -p test-output
 dist/PokeShow.app/Contents/MacOS/PokeShow --seed 42 --smoke-test 16 --report "$PWD/test-output/smoke.json"
 dist/PokeShow.app/Contents/MacOS/PokeShow --seed 42 --interaction-test 16 --report "$PWD/test-output/interaction.json"
 dist/PokeShow.app/Contents/MacOS/PokeShow --seed 42 --golden-test --interaction-test 16 --report "$PWD/test-output/golden-interaction.json"
-print "Core, desktop, normal and golden capture/release checks passed. Reports: $PWD/test-output"
+dist/PokeShow.app/Contents/MacOS/PokeShow --seed 42 --golden-test --release-all-test --interaction-test 16 --report "$PWD/test-output/release-all.json"
+print "Core, desktop, ball, statistics and Release All checks passed. Reports: $PWD/test-output"
