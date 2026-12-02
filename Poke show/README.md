@@ -27,6 +27,39 @@ There is no normal app window or extra Dock icon. Look for the wave icon in the 
 
 Capture and release happen in the existing ocean, with no scene changes or cutscenes. Native accessibility buttons are labeled “Catch [Pokémon]” and “Release [Pokémon] from Poké Ball”. Each ball stores its Pokémon's identity, species, size, and pose variation. The collection supports up to 64 occupied balls. Captured models are unloaded once their capture finishes; they are reconstructed when released. Balls and their positions are saved locally, with no account or network access.
 
+## Golden encounters
+
+Golden Magikarp and Golden Gyarados each have an independent random appearance in every ten-minute window of active simulation time. Each appointment falls between 30 seconds and 9 minutes 30 seconds into its window, with a separate random stream for each species. They use the normal species' size, movement, and animations. A rare encounter waits for a free jump slot and for another Pokémon of the same species to finish. Pause, screen sleep, and lock freeze both timers; restarting the app starts fresh windows. Species disabled in the menu do not produce golden encounters, and skipped windows never build up a backlog.
+
+Golden Magikarp uses official shiny artwork. Golden Gyarados uses a custom gold palette on the current skinned model. Capturing, saving, reopening, and releasing preserve a golden Pokémon's identity and appearance. Existing saved normal Pokémon remain compatible. Poké Balls still use the current red-and-white design while the proposed ball variants await approval.
+
+To test either golden Pokémon immediately, quit the running app from its wave menu, open a terminal in `Poke show`, and run:
+
+```sh
+zsh scripts/preview_golden.sh gyarados
+```
+
+The isolated preview holds the golden Pokémon above water. Click it to run capture, then click its floating ball to release it. Quit that preview from the wave menu and repeat with `magikarp`. These previews use temporary test settings and do not change your captured collection. After testing, quit the preview and restart the installed app with `open "$HOME/Applications/PokeShow.app"` for normal random encounters. The previews also save `test-output/golden-gyarados.png` and `test-output/golden-magikarp.png`.
+
+### Poké Ball proposal — awaiting approval
+
+Ball selection would be random within each species' allowed pool. The selected design would persist while the ball floats, across app restarts, and through release; capture would still always succeed. The source for designs and canonical uses is [Serebii's Poké Ball ItemDex](https://www.serebii.net/itemdex/list/pokeball.shtml).
+
+| Proposed ball | Design | Eligible Pokémon | Reason |
+| --- | --- | --- | --- |
+| Poké Ball | Red / white | All five | Standard universal ball |
+| Great Ball | Blue with red panels | All five | General-purpose upgraded ball |
+| Ultra Ball | Black with yellow stripes | Gyarados, Lapras, Mantine | General-purpose high-performance ball, reserved here for the larger species |
+| Net Ball | Teal with a black net pattern | All five | All five are Water types |
+| Dive Ball | Blue with pale wave markings | All five | Appropriate to encounters in and on water |
+| Lure Ball | Blue with red and yellow markings | Magikarp, Gyarados | Fishing theme, assigned here to the fish/evolution pair |
+| Heavy Ball | Metal grey with blue studs | Gyarados, Lapras, Mantine | Their Pokédex weights are 235 kg, 220 kg, and 220 kg respectively |
+| Premier Ball | White with a red seam | All five | Rare commemorative design |
+| Luxury Ball | Black with gold trim and a red seam | All five | Rare premium design, suitable for any species |
+| Golden Ball (custom) | Metallic gold upper half / white lower half | Golden Magikarp, Golden Gyarados only | Guaranteed override for a golden capture |
+
+Weight references: [Gyarados](https://pokemondb.net/pokedex/gyarados), [Lapras](https://pokemondb.net/pokedex/lapras), [Mantine](https://pokemondb.net/pokedex/mantine). None of these proposed ball-design changes, including the golden top, are implemented yet.
+
 ## Exact visual test
 
 1. Launch the app with the command above. Watch the water across the full bottom edge. The Dock should remain visible above it.
@@ -90,9 +123,9 @@ Quit any running copy of Poke Show from its wave menu first. From the project fo
 zsh test.sh
 ```
 
-This runs 19 core tests, packages the app, and runs two 16-second app tests: the desktop smoke test and the capture/release test. The test exits by itself. It exercises all five species, a complete Gyarados head/body/tail cycle, overlapping jumps, the menu's pause/resume actions, simulated wake while paused, water-height and economy controls, species toggles, wave controls, resource loading, and overlay configuration. It checks rendered pixels for the water and all three skinned models, verifies that the tail breaches after the head has reentered, and measures both skeleton attachment error and snout deviation from the parabola (each must stay below 0.05 points). It also verifies uniform model scale throughout the jump to catch stretched anatomy. It writes `test-output/smoke.json` and fails with a nonzero exit code if a check fails. Test mode does not change your saved settings or captured collection.
+This runs 23 core tests, packages the app, and runs three 16-second app tests: the desktop smoke test, normal capture/release, and golden capture/release. The tests exit by themselves. It exercises all five species, a complete Gyarados head/body/tail cycle, overlapping jumps, the menu's pause/resume actions, simulated wake while paused, water-height and economy controls, species toggles, wave controls, resource loading, and overlay configuration. It checks rendered pixels for the water and all three skinned models, verifies that the tail breaches after the head has reentered, and measures both skeleton attachment error and snout deviation from the parabola (each must stay below 0.05 points). It also verifies uniform model scale throughout the jump to catch stretched anatomy. It writes `test-output/smoke.json` and fails with a nonzero exit code if a check fails. Test mode does not change your saved settings or captured collection.
 
-The capture/release test clicks visible targets through the same dispatcher as native mouse input for all five species. It checks landing, wave-following drift, pause/resume, record serialization, selective mouse routing, and that the exact same five Pokémon identities finish their release dives. It writes `test-output/interaction.json`.
+The capture/release test clicks visible targets through the same dispatcher as native mouse input for all five species. It checks landing, wave-following drift, pause/resume, record serialization, selective mouse routing, and that the exact same five Pokémon identities finish their release dives. It writes `test-output/interaction.json`. The golden version repeats that sequence with Golden Magikarp and Golden Gyarados, verifies rendered gold pixels, checks backward compatibility with older saved captures, and confirms both golden identities survive serialization and release. Its report is `test-output/golden-interaction.json`. Four core golden-encounter tests simulate 100 ten-minute windows per species and cover independent scheduling, disabled species, occupied slots, retries, and missed-window handling.
 
 The core checks cover the ballistic apex and return, moving-water entry detection, wave continuity, ripple decay, pause/wake timing, coordinates on monitors with different origins, Dock-height fallback, deterministic scheduling, concurrency limits, disabled species, and the Magikarp/Gyarados height distinction.
 

@@ -19,11 +19,14 @@ These transparent PNG illustrations come from the public [PokeAPI sprites collec
 | File in `Sources/PokeShow/Resources/Pokemon` | Source |
 | --- | --- |
 | `magikarp.png` | https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/129.png |
+| `magikarp-golden.png` | https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/129.png |
 | `gyarados.png` | https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/130.png |
 | `lapras.png` | https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/131.png |
 | `mantine.png` | https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/226.png |
 | `finizen.png` | https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/963.png |
 
 Pokémon names, models, textures, and illustrations belong to their respective rights holders, including Nintendo, Creatures, and GAME FREAK. The program's MIT license does not grant rights to these assets. The linked community repositories are the distribution sources, not the creators of the Pokémon characters.
+
+Golden Magikarp uses its official shiny illustration. Golden Gyarados is a custom gold palette of the existing regular Gyarados model, rather than its canonical red shiny form. A surface material modifier changes blue pigment to gold while preserving texture shading, the cream belly, white fins, red eyes, and the original model geometry and skeleton. Regular Gyarados retains its blue materials.
 
 The app icon is drawn by `scripts/make_icon.swift`. The overlay and lifecycle approach is adapted from Winter Is Coming by Shi Yike; its MIT notice is retained in `LICENSE`.

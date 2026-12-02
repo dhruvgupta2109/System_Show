@@ -38,7 +38,7 @@ import SpriteKit
         if ocean.captures.canCapture {
             for pokemon in ocean.jumps where ocean.time - pokemon.born > (pokemon.releasedFromBall ? 0.55 : 0.03) {
                 guard let point = pokemon.visibleHitPoint(art: ocean.art, surface: ocean.surface, sceneSize: ocean.size) else { continue }
-                add(pokemon.id, "Catch \(pokemon.species.name)", point: point) { [weak self, weak pokemon] in
+                add(pokemon.id, "Catch \(pokemon.name)", point: point) { [weak self, weak pokemon] in
                     guard let self, let pokemon,
                           let current = pokemon.visibleHitPoint(art: ocean.art, surface: ocean.surface, sceneSize: ocean.size) else { return false }
                     return self.performClick(at: current)
@@ -47,7 +47,7 @@ import SpriteKit
         }
         for actor in ocean.captures.encounters where actor.clickable {
             let point = CGPoint(x: actor.ball.position.x, y: actor.ball.position.y + 5)
-            add(actor.record.id, "Release \(actor.record.species.name) from Poké Ball", point: point) { [weak self, weak actor] in
+            add(actor.record.id, "Release \(actor.record.name) from Poké Ball", point: point) { [weak self, weak actor] in
                 guard let self, let actor else { return false }
                 return self.performClick(at: CGPoint(x: actor.ball.position.x, y: actor.ball.position.y + 5))
             }

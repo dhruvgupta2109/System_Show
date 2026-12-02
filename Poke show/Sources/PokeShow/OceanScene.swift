@@ -15,6 +15,9 @@ import PokeShowCore
     private var clock = SimulationClock()
     private var random: SeededRandom
     private var scheduler: JumpScheduler
+    private var goldenTimer: GoldenEncounterTimer
+    private(set) var goldenCounts: [String: Int] = [:]
+    private(set) var releasedGoldenIDs: Set<UUID> = []
     private var waveTimer: WaveTimer
     private var waves: [TravelingWave] = []
     private(set) var waveCount = 0
@@ -40,6 +43,7 @@ import PokeShowCore
     init(size: CGSize, settings: Settings, art: PokemonArt, seed: UInt64) {
         self.settings = settings; self.art = art
         random = SeededRandom(seed: seed); scheduler = JumpScheduler(seed: seed)
+        goldenTimer = GoldenEncounterTimer(seed: seed)
         waveTimer = WaveTimer(seed: seed)
         super.init(size: size)
         backgroundColor = .clear
@@ -85,7 +89,15 @@ import PokeShowCore
         waves.removeAll { $0.finished(at: time, displayWidth: size.width) }
         if waveTimer.due(at: time, enabled: settings.wavesEnabled, cadence: settings.waveCadence) { sendWave() }
         if showcase && time >= nextParade { parade(); nextParade = time + 13 }
-        let due = scheduler.due(at: time, enabled: captures.hasPendingRelease ? [] : settings.enabled,
+        var launchedGolden = false
+        if !showcase && !captures.hasPendingRelease,
+           let species = goldenTimer.due(at: time, enabled: settings.enabled,
+                                         active: jumps.map(\.species), activity: settings.activity),
+           spawn(species, variant: .golden) {
+            goldenTimer.appeared(species, at: time)
+            launchedGolden = true
+        }
+        let due = scheduler.due(at: time, enabled: captures.hasPendingRelease || launchedGolden ? [] : settings.enabled,
                                 active: jumps.map(\.species), activity: settings.activity)
         for species in due {
             if !spawn(species) { scheduler.retry(species, at: time) }
@@ -187,8 +199,10 @@ import PokeShowCore
         let path = JumpTrajectory(startX: point.x, startY: point.y + 4, distance: end - point.x, rise: rise)
         let jump = PokemonJump(species: record.species, trajectory: path, born: time, size: record.size,
                                phase: record.phase, art: art, id: record.id, releasedFromBall: true,
-                               landingY: surface(end) - record.size * 0.8 - 18, bodyLength: record.bodyLength)
+                               landingY: surface(end) - record.size * 0.8 - 18, bodyLength: record.bodyLength,
+                               variant: record.variant)
         air.addChild(jump.node); jumps.append(jump)
+        if jump.variant == .golden { releasedGoldenIDs.insert(jump.id) }
         effects.ripple(x: point.x, time: time, power: 0.5)
         return true
     }
@@ -198,7 +212,8 @@ import PokeShowCore
         if impacts.count > 6 { impacts.removeFirst() }
         effects.splash(x: x, y: y, time: time, power: power, entry: entry)
     }
-    @discardableResult func spawn(_ species: Species, lane: Int? = nil, delay: Double = 0.32) -> Bool {
+    @discardableResult func spawn(_ species: Species, lane: Int? = nil, delay: Double = 0.32,
+                                 variant: PokemonVariant = .normal) -> Bool {
         guard jumps.count < 6 else { return false }
         let laneWidth = size.width / 5
         let scale = min(species.size * random.value(0.9...1.08), size.height * 0.32,
@@ -237,24 +252,26 @@ import PokeShowCore
             }
             if blocked { continue }
             let jump = PokemonJump(species: species, trajectory: path, born: born, size: scale,
-                                   phase: random.value(0...6), art: art)
+                                   phase: random.value(0...6), art: art, variant: variant)
             air.addChild(jump.node); jumps.append(jump)
             effects.ripple(x: x, time: time, power: 0.6)
             counts[species.rawValue, default: 0] += 1
+            if jump.variant == .golden { goldenCounts[species.rawValue, default: 0] += 1 }
             return true
         }
         return false
     }
-    func parade() {
+    func parade(golden: Bool = false) {
         clearJumps()
         for (lane, species) in Species.allCases.enumerated() {
-            spawn(species, lane: lane, delay: 0.25 + Double(lane) * 0.04)
+            spawn(species, lane: lane, delay: 0.25 + Double(lane) * 0.04,
+                  variant: golden && species.canBeGolden ? .golden : .normal)
         }
         scheduler.postponeAll(until: time + 9)
     }
-    func preview(_ species: Species) {
+    func preview(_ species: Species, variant: PokemonVariant = .normal) {
         clearJumps()
-        spawn(species)
+        spawn(species, variant: variant)
         scheduler.postponeAll(until: time + (jumps.first?.lifetime ?? 6) + 1)
     }
     func clearJumps() {
@@ -270,6 +287,8 @@ import PokeShowCore
     }
     func report() -> [String: Any] {
         ["simulationSeconds": time, "frames": frames, "speciesAppearances": counts,
+         "goldenAppearances": goldenCounts, "releasedGoldenCount": releasedGoldenIDs.count,
+         "nextGoldenAt": Dictionary(uniqueKeysWithValues: goldenTimer.next.map { ($0.key.rawValue, $0.value) }),
          "activeJumps": jumps.count, "peakActive": peakActive, "particles": effects.particleCount,
          "peakParticles": peakParticles, "loadedArtwork": art.textures.count,
          "travelingWaves": waveCount, "tailOrderingPassed": tailOrderingPassed, "completedSerpents": completedSerpents,

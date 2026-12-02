@@ -89,6 +89,26 @@ private func matrix(_ r: simd_float3x3, position p: SIMD3<Float>) -> simd_float4
         renderer.autoenablesDefaultLighting = false
     }
     func animate(age: Double, phase: Double) {}
+    func applyGoldenPalette() {
+        // Recolor only the original blue/cyan pigment, retaining the painted shading,
+        // cream belly, white fins, red eyes, transparency, and unmodified skinned mesh.
+        let palette = """
+        #pragma body
+        vec3 pigment = _surface.diffuse.rgb;
+        float blue = smoothstep(0.025, 0.14, min(pigment.g, pigment.b) - pigment.r);
+        float lightness = dot(pigment, vec3(0.2126, 0.7152, 0.0722));
+        vec3 gold = vec3(1.0, 0.66, 0.085) * clamp(lightness * 1.75, 0.04, 1.08);
+        _surface.diffuse.rgb = mix(pigment, gold, blue);
+        """
+        character.enumerateChildNodes { node, _ in
+            guard let geometry = node.geometry else { return }
+            geometry.materials = geometry.materials.map { original in
+                let material = original.copy() as! SCNMaterial
+                material.shaderModifiers = [.surface: palette]
+                return material
+            }
+        }
+    }
     func beginPose() { SCNTransaction.begin(); SCNTransaction.disableActions = true; SCNTransaction.animationDuration = 0 }
     func endPose(_ age: Double) {
         SCNTransaction.commit()

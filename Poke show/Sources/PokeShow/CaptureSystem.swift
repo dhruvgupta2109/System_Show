@@ -2,16 +2,6 @@ import Cocoa
 import SpriteKit
 import PokeShowCore
 
-struct CapturedPokemon: Codable, Equatable {
-    let id: UUID
-    let species: Species
-    let size: Double
-    let phase: Double
-    let direction: Double
-    let bodyLength: Double?
-    var fraction: Double
-}
-
 @MainActor final class CaptureEncounter {
     enum Stage { case throwing, absorbing, falling, floating, releasing }
     let record: CapturedPokemon
@@ -89,7 +79,7 @@ struct CapturedPokemon: Codable, Equatable {
         let destination = CGPoint(x: x, y: min(max(point.y + 18, scene.surface(x) + 42), scene.size.height - 35))
         let start = CGPoint(x: min(max(x + (pokemon.trajectory.distance > 0 ? -65 : 65), 25), scene.size.width - 25),
                             y: scene.surface(x) + 9)
-        let record = CapturedPokemon(id: pokemon.id, species: pokemon.species, size: pokemon.scale,
+        let record = CapturedPokemon(id: pokemon.id, species: pokemon.species, variant: pokemon.variant, size: pokemon.scale,
                                     phase: pokemon.phase, direction: pokemon.trajectory.distance >= 0 ? 1 : -1,
                                     bodyLength: (pokemon.modelRig as? GyaradosRig)?.bodyLength,
                                     fraction: x / scene.size.width)

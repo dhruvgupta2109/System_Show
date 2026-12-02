@@ -8,6 +8,8 @@ import PokeShowCore
     var warps: [Species: [SKWarpGeometryGrid]] = [:]
     var models: [Species: SCNSceneSource] = [:]
     var masks: [Species: AlphaHitMask] = [:]
+    private(set) var goldenMagikarp: SKTexture!
+    private(set) var goldenMagikarpMask: AlphaHitMask!
     init() throws {
         for species in [Species.gyarados, .lapras, .mantine] {
             guard let url = Resources.bundle.url(forResource: species.rawValue, withExtension: "usdz"),
@@ -63,6 +65,20 @@ import PokeShowCore
             }
             }
         }
+        guard let url = Resources.bundle.url(forResource: "magikarp-golden", withExtension: "png"),
+              let image = NSImage(contentsOf: url),
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            throw NSError(domain: "PokeShow", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing Golden Magikarp artwork."])
+        }
+        let trimmed = Self.trim(cg)
+        goldenMagikarp = SKTexture(cgImage: trimmed); goldenMagikarp.filteringMode = .linear
+        goldenMagikarpMask = AlphaHitMask(image: trimmed)
+    }
+    func texture(for species: Species, variant: PokemonVariant) -> SKTexture? {
+        species == .magikarp && variant == .golden ? goldenMagikarp : textures[species]
+    }
+    func mask(for species: Species, variant: PokemonVariant) -> AlphaHitMask? {
+        species == .magikarp && variant == .golden ? goldenMagikarpMask : masks[species]
     }
     private static func trim(_ image: CGImage) -> CGImage {
         let width = image.width, height = image.height
@@ -92,6 +108,8 @@ import PokeShowCore
     let id: UUID
     let releasedFromBall: Bool
     let species: Species
+    let variant: PokemonVariant
+    var name: String { variant.name(for: species) }
     let node = SKNode()
     let trajectory: JumpTrajectory
     let born: Double
@@ -121,8 +139,10 @@ import PokeShowCore
         return parent.convert(.zero, from: marker)
     }
     init(species: Species, trajectory: JumpTrajectory, born: Double, size: Double, phase: Double, art: PokemonArt,
-         id: UUID = UUID(), releasedFromBall: Bool = false, landingY: Double? = nil, bodyLength: Double? = nil) {
+         id: UUID = UUID(), releasedFromBall: Bool = false, landingY: Double? = nil, bodyLength: Double? = nil,
+         variant: PokemonVariant = .normal) {
         self.id = id; self.releasedFromBall = releasedFromBall
+        self.variant = species.canBeGolden ? variant : .normal
         self.species = species; self.trajectory = trajectory; self.born = born; self.scale = size; self.phase = phase
         let standardLifetime: Double
         if let landingY {
@@ -133,6 +153,7 @@ import PokeShowCore
         case .gyarados:
             let path = BreachSpine(trajectory: trajectory)
             let serpent = GyaradosRig(spine: path, source: art.models[species]!, bodyLength: bodyLength)
+            if self.variant == .golden { serpent.applyGoldenPalette() }
             spine = path; lifetime = serpent.lifetime
             rig = serpent; sprite = nil
         case .lapras:
@@ -143,7 +164,7 @@ import PokeShowCore
             rig = MantineRig(trajectory: trajectory, size: size, source: art.models[species]!); sprite = nil
         case .magikarp, .finizen:
             spine = nil; rig = nil; lifetime = standardLifetime
-            let image = SKSpriteNode(texture: art.textures[species])
+            let image = SKSpriteNode(texture: art.texture(for: species, variant: self.variant))
             let textureSize = image.texture!.size()
             let factor = size / max(textureSize.width, textureSize.height)
             image.size = CGSize(width: textureSize.width * factor, height: textureSize.height * factor)
@@ -155,17 +176,18 @@ import PokeShowCore
         node.isHidden = true
     }
     private var visual: SKSpriteNode? { sprite ?? modelRig?.viewport }
+    var renderedTexture: SKTexture? { visual?.texture }
     func setEnergyMix(_ mix: Double, color: NSColor) {
         visual?.color = color; visual?.colorBlendFactor = min(1, max(0, mix))
     }
     func hit(at point: CGPoint, art: PokemonArt) -> Bool {
         guard let visual, let parent = node.parent, active, node.alpha > 0.2 else { return false }
-        let mask = sprite == nil ? modelRig?.hitMask : art.masks[species]
+        let mask = sprite == nil ? modelRig?.hitMask : art.mask(for: species, variant: variant)
         return mask?.contains(visual.convert(point, from: parent), size: visual.size) == true
     }
     func visibleHitPoint(art: PokemonArt, surface: (Double) -> Double, sceneSize: CGSize) -> CGPoint? {
         guard let visual, let parent = node.parent, active else { return nil }
-        let mask = sprite == nil ? modelRig?.hitMask : art.masks[species]
+        let mask = sprite == nil ? modelRig?.hitMask : art.mask(for: species, variant: variant)
         var candidates: [CGPoint] = []
         for local in mask?.opaquePoints(size: visual.size) ?? [] {
             let p: CGPoint = parent.convert(local, from: visual)

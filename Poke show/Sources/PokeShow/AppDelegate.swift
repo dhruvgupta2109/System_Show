@@ -15,6 +15,7 @@ struct LaunchOptions {
     var previewWave = false
     var previewNative = false
     var previewHold = false
+    var golden = false
     var interactionStage: String?
     var reportPath: String?
     var seed = UInt64.random(in: 0...UInt64.max)
@@ -39,6 +40,7 @@ struct LaunchOptions {
             case "--preview-wave": previewWave = true
             case "--preview-native": previewNative = true
             case "--preview-hold": previewHold = true
+            case "--preview-golden", "--golden-test": golden = true
             case "--report":
                 if i + 1 < arguments.count { i += 1; reportPath = arguments[i] }
             case "--seed":
@@ -363,16 +365,32 @@ struct LaunchOptions {
         }
     }
     private func configureInteractionTest(seconds: Double) {
-        settings.enabled = []; scene.showcase = false; scene.parade()
+        settings.enabled = []; scene.showcase = false; scene.parade(golden: options.golden)
         var captureIDs: Set<UUID> = [], captureClicks = 0, releaseClicks = 0
         var routingPassed = true, floatingPassed = false, driftPassed = false, persistencePassed = false
         var pausePassed = false, pausePositions: [UUID: CGPoint] = [:]
+        var goldenIDs: Set<UUID> = [], goldenArtworkPassed = !options.golden
+        var normalPalettePassed = true, paletteChecks: [String: Bool] = [:]
+        var legacyRecordsPassed = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             guard let self else { return }
             for species in Species.allCases {
                 guard let pokemon = self.scene.jumps.first(where: { $0.species == species }),
                       let point = pokemon.visibleHitPoint(art: self.scene.art, surface: self.scene.surface, sceneSize: self.scene.size) else { continue }
                 captureIDs.insert(pokemon.id)
+                if pokemon.variant == .golden { goldenIDs.insert(pokemon.id) }
+                if self.options.golden && species.canBeGolden {
+                    let renderedGold = self.goldColorProbe(pokemon.renderedTexture)
+                    paletteChecks["golden-\(species.rawValue)"] = renderedGold
+                    goldenArtworkPassed = species == .magikarp ? renderedGold : goldenArtworkPassed && renderedGold
+                    let normal = PokemonJump(species: species, trajectory: pokemon.trajectory,
+                                             born: pokemon.born, size: pokemon.scale, phase: pokemon.phase,
+                                             art: self.scene.art)
+                    _ = normal.update(time: self.scene.time, baseline: self.scene.baseline, art: self.scene.art)
+                    let normalPreserved = !self.goldColorProbe(normal.renderedTexture)
+                    paletteChecks["normal-\(species.rawValue)"] = normalPreserved
+                    normalPalettePassed = normalPalettePassed && normalPreserved
+                }
                 routingPassed = routingPassed && self.input.route(at: point) && !self.window.ignoresMouseEvents
                 if self.view.performClick(at: point) { captureClicks += 1 }
             }
@@ -388,6 +406,16 @@ struct LaunchOptions {
             let records = self.settings.capturedBalls
             if let encoded = try? JSONEncoder().encode(records), let decoded = try? JSONDecoder().decode([CapturedPokemon].self, from: encoded) {
                 persistencePassed = Set(decoded.map(\.id)) == captureIDs && records == decoded && decoded.count == 5
+                    && Set(decoded.filter { $0.variant == .golden }.map(\.id)) == goldenIDs
+                // Version 1.3 collections have no variant field. They must still load as normal.
+                if var legacy = (try? JSONSerialization.jsonObject(with: encoded)) as? [[String: Any]] {
+                    for index in legacy.indices { legacy[index].removeValue(forKey: "variant") }
+                    if let oldData = try? JSONSerialization.data(withJSONObject: legacy),
+                       let oldRecords = try? JSONDecoder().decode([CapturedPokemon].self, from: oldData) {
+                        legacyRecordsPassed = oldRecords.count == 5 && oldRecords.allSatisfy { $0.variant == .normal }
+                            && Set(oldRecords.map(\.id)) == captureIDs
+                    }
+                }
             }
             self.togglePause()
         }
@@ -416,8 +444,16 @@ struct LaunchOptions {
             report["selectiveRoutingPassed"] = routingPassed; report["floatingPassed"] = floatingPassed
             report["driftPassed"] = driftPassed; report["capturePersistencePassed"] = persistencePassed
             report["capturePausePassed"] = pausePassed; report["samePokemonReturned"] = identityPassed
+            let variantsPassed = self.scene.releasedGoldenIDs == goldenIDs
+                && goldenIDs.count == (self.options.golden ? 2 : 0)
+            report["goldenArtworkPassed"] = goldenArtworkPassed
+            report["normalPalettePreserved"] = normalPalettePassed
+            report["paletteChecks"] = paletteChecks
+            report["goldenIdentityPassed"] = variantsPassed
+            report["legacyCaptureRecordsPassed"] = legacyRecordsPassed
             let passed = captureClicks == 5 && releaseClicks == 5 && identityPassed && floatingPassed
                 && driftPassed && routingPassed && pausePassed && persistencePassed
+                && variantsPassed && goldenArtworkPassed && normalPalettePassed && legacyRecordsPassed
                 && self.settings.capturedBalls.isEmpty && self.scene.captures.encounters.isEmpty
                 && !self.window.canBecomeKey && self.scene.tailOrderingPassed
             report["passed"] = passed
@@ -441,9 +477,33 @@ struct LaunchOptions {
         }
         return pixel[3] > 60 && Int(pixel[1]) > Int(pixel[0]) + 15 && Int(pixel[2]) > Int(pixel[0]) + 15
     }
+    private func goldColorProbe(_ texture: SKTexture?) -> Bool {
+        guard let texture else { return false }
+        let image = texture.cgImage(), width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        var golden = 0, blue = 0, opaque = 0
+        pixels.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            for offset in stride(from: 0, to: bytes.count, by: 4) where bytes[offset + 3] > 200 {
+                opaque += 1
+                let r = Double(bytes[offset]), g = Double(bytes[offset + 1]), b = Double(bytes[offset + 2])
+                // Gold includes the pale yellow of official shiny Magikarp as well
+                // as shaded gold on the lit mesh; reject the regular blue palette.
+                if r > 80 && g / r > 0.65 && g / r < 0.96 && b / max(1, g) < 0.8 { golden += 1 }
+                if b > r * 1.2 && g > r * 1.15 && g > 50 { blue += 1 }
+            }
+        }
+        return golden > 20 && Double(golden) / Double(max(1, opaque)) > 0.35
+            && Double(blue) / Double(max(1, opaque)) < 0.04
+    }
     private func configurePreview(path: String) {
         scene.showcase = false; settings.wavesEnabled = false
-        if let species = options.previewSpecies { scene.preview(species) } else { scene.parade() }
+        if let species = options.previewSpecies {
+            scene.preview(species, variant: options.golden ? .golden : .normal)
+        } else { scene.parade(golden: options.golden) }
         if options.previewWave { scene.sendWave() }
         userPaused = false; scene.previewFrozen = true; view.isPaused = false
         for _ in 0..<Int(options.previewTime * 60) { scene.step(dt: 1.0 / 60) }
