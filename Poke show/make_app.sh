@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 cd "$(dirname "$0")"
-POKE_VERSION="${1:-1.2.3}"
+POKE_VERSION="${1:-1.3.0}"
 if [[ ! "$POKE_VERSION" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]]; then
   print -u2 'Use a version such as 1.0.0.'
   exit 1

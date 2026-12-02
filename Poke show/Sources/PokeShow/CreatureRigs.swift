@@ -34,6 +34,7 @@ private func matrix(_ r: simd_float3x3, position p: SIMD3<Float>) -> simd_float4
     private var lastRenderedAge = -100.0
     private(set) var renderedFrames = 0
     private(set) var renderedVisiblePixels = false
+    private(set) var hitMask: AlphaHitMask?
     var bones: [String: SCNNode] = [:]
     var restLocal: [String: simd_float4x4] = [:]
     var restWorld: [String: simd_float4x4] = [:]
@@ -100,6 +101,7 @@ private func matrix(_ r: simd_float3x3, position p: SIMD3<Float>) -> simd_float4
                 with: CGSize(width: viewportSize.width * 1.25, height: viewportSize.height * 1.25),
                 antialiasingMode: .multisampling2X)
             if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                hitMask = AlphaHitMask(image: cg)
                 viewport.texture = SKTexture(cgImage: cg)
                 viewport.texture?.filteringMode = .linear
                 renderedFrames += 1
@@ -130,6 +132,7 @@ private func matrix(_ r: simd_float3x3, position p: SIMD3<Float>) -> simd_float4
 @MainActor final class GyaradosRig: ModelRig {
     let spine: BreachSpine
     let lifetime: Double
+    let bodyLength: Double
     private let tailMarker = SKNode()
     override var tailContact: SKNode? { tailMarker }
     private var chain: [SCNNode] = []
@@ -142,11 +145,12 @@ private func matrix(_ r: simd_float3x3, position p: SIMD3<Float>) -> simd_float4
     private(set) var jointConnectionError = 0.0
     private(set) var scaleDistortion = 0.0
 
-    init(spine: BreachSpine, source: SCNSceneSource) {
+    init(spine: BreachSpine, source: SCNSceneSource, bodyLength: Double? = nil) {
         self.spine = spine
+        self.bodyLength = bodyLength ?? spine.bodyLength
         // Keep the original model proportions; only joint rotations shape the breach.
         let speed = spine.trajectory.velocity(at: spine.trajectory.duration)
-        lifetime = spine.trajectory.duration + (spine.bodyLength + 120) / hypot(speed.dx, speed.dy)
+        lifetime = spine.trajectory.duration + ((bodyLength ?? spine.bodyLength) + 120) / hypot(speed.dx, speed.dy)
         frameCenter = CGPoint(x: spine.trajectory.startX + spine.trajectory.distance / 2,
                               y: spine.trajectory.startY + spine.trajectory.rise / 2)
         super.init(source: source, viewportSize: CGSize(width: abs(spine.trajectory.distance) + 420,
@@ -161,7 +165,7 @@ private func matrix(_ r: simd_float3x3, position p: SIMD3<Float>) -> simd_float4
         for i in 1..<chain.count {
             lengths.append(Double(simd_distance(chain[i].simdWorldPosition, chain[i - 1].simdWorldPosition)))
         }
-        modelScale = Float(spine.bodyLength / lengths.reduce(0, +))
+        modelScale = Float(self.bodyLength / lengths.reduce(0, +))
         linkLengths = lengths.map { $0 * Double(modelScale) }
         for (i, bone) in chain.enumerated() {
             // Use the actual outgoing joint axis, not a central tangent that changes

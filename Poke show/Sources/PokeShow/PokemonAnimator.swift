@@ -7,6 +7,7 @@ import PokeShowCore
     var textures: [Species: SKTexture] = [:]
     var warps: [Species: [SKWarpGeometryGrid]] = [:]
     var models: [Species: SCNSceneSource] = [:]
+    var masks: [Species: AlphaHitMask] = [:]
     init() throws {
         for species in [Species.gyarados, .lapras, .mantine] {
             guard let url = Resources.bundle.url(forResource: species.rawValue, withExtension: "usdz"),
@@ -25,7 +26,9 @@ import PokeShowCore
                   let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
                 throw NSError(domain: "PokeShow", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing artwork: \(species.name). Rebuild the app with its resources."])
             }
-            let texture = SKTexture(cgImage: Self.trim(cg))
+            let trimmed = Self.trim(cg)
+            let texture = SKTexture(cgImage: trimmed)
+            masks[species] = AlphaHitMask(image: trimmed)
             texture.filteringMode = .linear
             textures[species] = texture
             if species == .magikarp || species == .finizen {
@@ -86,6 +89,8 @@ import PokeShowCore
 }
 
 @MainActor final class PokemonJump {
+    let id: UUID
+    let releasedFromBall: Bool
     let species: Species
     let node = SKNode()
     let trajectory: JumpTrajectory
@@ -115,22 +120,29 @@ import PokeShowCore
         guard let marker = rig?.tailContact, let parent = node.parent else { return nil }
         return parent.convert(.zero, from: marker)
     }
-    init(species: Species, trajectory: JumpTrajectory, born: Double, size: Double, phase: Double, art: PokemonArt) {
+    init(species: Species, trajectory: JumpTrajectory, born: Double, size: Double, phase: Double, art: PokemonArt,
+         id: UUID = UUID(), releasedFromBall: Bool = false, landingY: Double? = nil, bodyLength: Double? = nil) {
+        self.id = id; self.releasedFromBall = releasedFromBall
         self.species = species; self.trajectory = trajectory; self.born = born; self.scale = size; self.phase = phase
+        let standardLifetime: Double
+        if let landingY {
+            standardLifetime = (trajectory.speedY + sqrt(trajectory.speedY * trajectory.speedY
+                + 2 * trajectory.gravity * max(0, trajectory.startY - landingY))) / trajectory.gravity + 0.15
+        } else { standardLifetime = trajectory.duration + 0.1 }
         switch species {
         case .gyarados:
             let path = BreachSpine(trajectory: trajectory)
-            let serpent = GyaradosRig(spine: path, source: art.models[species]!)
+            let serpent = GyaradosRig(spine: path, source: art.models[species]!, bodyLength: bodyLength)
             spine = path; lifetime = serpent.lifetime
             rig = serpent; sprite = nil
         case .lapras:
-            spine = nil; lifetime = trajectory.duration + 0.1
+            spine = nil; lifetime = standardLifetime
             rig = LaprasRig(trajectory: trajectory, size: size, source: art.models[species]!); sprite = nil
         case .mantine:
-            spine = nil; lifetime = trajectory.duration + 0.1
+            spine = nil; lifetime = standardLifetime
             rig = MantineRig(trajectory: trajectory, size: size, source: art.models[species]!); sprite = nil
         case .magikarp, .finizen:
-            spine = nil; rig = nil; lifetime = trajectory.duration + 0.1
+            spine = nil; rig = nil; lifetime = standardLifetime
             let image = SKSpriteNode(texture: art.textures[species])
             let textureSize = image.texture!.size()
             let factor = size / max(textureSize.width, textureSize.height)
@@ -142,10 +154,44 @@ import PokeShowCore
         node.zPosition = species == .gyarados ? 3 : 4
         node.isHidden = true
     }
+    private var visual: SKSpriteNode? { sprite ?? modelRig?.viewport }
+    func setEnergyMix(_ mix: Double, color: NSColor) {
+        visual?.color = color; visual?.colorBlendFactor = min(1, max(0, mix))
+    }
+    func hit(at point: CGPoint, art: PokemonArt) -> Bool {
+        guard let visual, let parent = node.parent, active, node.alpha > 0.2 else { return false }
+        let mask = sprite == nil ? modelRig?.hitMask : art.masks[species]
+        return mask?.contains(visual.convert(point, from: parent), size: visual.size) == true
+    }
+    func visibleHitPoint(art: PokemonArt, surface: (Double) -> Double, sceneSize: CGSize) -> CGPoint? {
+        guard let visual, let parent = node.parent, active else { return nil }
+        let mask = sprite == nil ? modelRig?.hitMask : art.masks[species]
+        var candidates: [CGPoint] = []
+        for local in mask?.opaquePoints(size: visual.size) ?? [] {
+            let p: CGPoint = parent.convert(local, from: visual)
+            if p.x > 5 && p.x < sceneSize.width - 5 && p.y > surface(Double(p.x)) + 8 && p.y < sceneSize.height - 10 {
+                candidates.append(p)
+            }
+        }
+        guard !candidates.isEmpty else { return nil }
+        var cx = 0.0, cy = 0.0
+        for p in candidates { cx += Double(p.x); cy += Double(p.y) }
+        cx /= Double(candidates.count); cy /= Double(candidates.count)
+        return candidates.min {
+            hypot(Double($0.x) - cx, Double($0.y) - cy) < hypot(Double($1.x) - cx, Double($1.y) - cy)
+        }
+    }
     func update(time: Double, baseline: Double, art: PokemonArt) -> Bool {
         let age = time - born
         guard age >= 0 else { return false }
         node.isHidden = false
+        let grow = releasedFromBall ? min(1, max(0.001, age / 0.45)) : 1
+        let growth = grow * grow * (3 - 2 * grow)
+        // A serpent must uncoil head-first from the ball. Shrinking its entire
+        // length puts its tail beside its head above water during reconstruction.
+        let reconstructSerpent = releasedFromBall && species == .gyarados
+        node.setScale(reconstructSerpent ? 1 : growth)
+        node.alpha = reconstructSerpent ? min(1, age / 0.3) : 1
         if let spine { node.position = spine.position(at: spine.headDistance(at: age)) }
         else { node.position = trajectory.position(at: age) }
         if let rig {
@@ -153,7 +199,7 @@ import PokeShowCore
         } else if let sprite {
             let velocity = trajectory.velocity(at: age)
             let direction = trajectory.distance >= 0 ? 1.0 : -1.0
-            node.xScale = -direction
+            node.xScale = -direction * growth
             let limit = species == .magikarp ? 0.95 : 0.85
             var tilt = atan2(velocity.dy, max(abs(velocity.dx), 90)) * 0.6
             tilt = max(-limit, min(limit, tilt))
@@ -163,6 +209,7 @@ import PokeShowCore
             let frame = Int((age * speed + phase).truncatingRemainder(dividingBy: .pi * 2) / (.pi * 2) * 32) % 32
             sprite.warpGeometry = art.warps[species]![max(0, frame)]
         }
+        if releasedFromBall { setEnergyMix(max(0, 1 - age / 0.6), color: .cyan) }
         return age >= lifetime
     }
 }

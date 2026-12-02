@@ -11,4 +11,5 @@ swift test --disable-xctest --enable-swift-testing "${POKE_TEST_FLAGS[@]}"
 zsh make_app.sh
 mkdir -p test-output
 dist/PokeShow.app/Contents/MacOS/PokeShow --seed 42 --smoke-test 16 --report "$PWD/test-output/smoke.json"
-print "Core checks and app smoke test passed. Report: $PWD/test-output/smoke.json"
+dist/PokeShow.app/Contents/MacOS/PokeShow --seed 42 --interaction-test 16 --report "$PWD/test-output/interaction.json"
+print "Core, desktop, and capture/release checks passed. Reports: $PWD/test-output"

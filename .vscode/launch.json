@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:system show }/Poke show",
+            "name": "Debug PokeShow (Poke show)",
+            "target": "PokeShow",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug PokeShow (Poke show)"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:system show }/Poke show",
+            "name": "Release PokeShow (Poke show)",
+            "target": "PokeShow",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release PokeShow (Poke show)"
+        }
+    ]
+}

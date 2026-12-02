@@ -7,6 +7,8 @@ import PokeShowCore
     let art: PokemonArt
     private(set) var water: WaterRenderer!
     private(set) var effects: SplashEffects!
+    private(set) var captures: CaptureSystem!
+    private(set) var releasedCompletions: Set<UUID> = []
     private let air = SKCropNode()
     private(set) var jumps: [PokemonJump] = []
     private var impacts: [Impact] = []
@@ -50,11 +52,12 @@ import PokeShowCore
         air.maskNode = water.airMask; air.zPosition = 10
         addChild(air)
         effects = SplashEffects(parent: self)
+        captures = CaptureSystem(scene: self, air: air)
         renderWater()
     }
     override func didChangeSize(_ oldSize: CGSize) {
         guard water != nil else { return }
-        clearJumps(); renderWater()
+        clearJumps(); captures?.resize(width: size.width); renderWater()
     }
     func resetClock() { clock.resetFrame() }
     override func update(_ currentTime: TimeInterval) {
@@ -82,7 +85,8 @@ import PokeShowCore
         waves.removeAll { $0.finished(at: time, displayWidth: size.width) }
         if waveTimer.due(at: time, enabled: settings.wavesEnabled, cadence: settings.waveCadence) { sendWave() }
         if showcase && time >= nextParade { parade(); nextParade = time + 13 }
-        let due = scheduler.due(at: time, enabled: settings.enabled, active: jumps.map(\.species), activity: settings.activity)
+        let due = scheduler.due(at: time, enabled: captures.hasPendingRelease ? [] : settings.enabled,
+                                active: jumps.map(\.species), activity: settings.activity)
         for species in due {
             if !spawn(species) { scheduler.retry(species, at: time) }
         }
@@ -128,6 +132,7 @@ import PokeShowCore
             }
             jump.previousAge = age
             if finished {
+                if jump.releasedFromBall { releasedCompletions.insert(jump.id) }
                 if jump.species == .gyarados {
                     completedSerpents += 1
                     if jump.entered && jump.tailExited && jump.tailEntered { completedSerpentCycles += 1 }
@@ -139,10 +144,53 @@ import PokeShowCore
                 }
             }
         }
+        captures.update(dt: dt, time: time)
         effects.update(time: time, surface: { self.surface($0) })
         renderWater()
         peakActive = max(peakActive, jumps.filter { $0.active }.count)
         peakParticles = max(peakParticles, effects.particleCount)
+    }
+    func interactiveHit(at point: CGPoint) -> Bool {
+        guard !isPaused, point.x >= 0, point.x <= size.width, point.y < size.height,
+              point.y > surface(point.x), captures != nil else { return false }
+        if captures.hitBall(at: point) != nil { return true }
+        return captures.canCapture && jumps.contains {
+            time - $0.born > ($0.releasedFromBall ? 0.55 : 0.03) && $0.hit(at: point, art: art)
+        }
+    }
+    @discardableResult func handleClick(at point: CGPoint) -> Bool {
+        guard interactiveHit(at: point) else { return false }
+        if let ball = captures.hitBall(at: point) { captures.release(ball); return true }
+        guard let jump = jumps.sorted(by: { $0.node.zPosition > $1.node.zPosition }).first(where: {
+            time - $0.born > ($0.releasedFromBall ? 0.55 : 0.03) && $0.hit(at: point, art: art)
+        }) else { return false }
+        jumps.removeAll { $0 === jump }
+        scheduler.finished(jump.species, at: time, activity: settings.activity)
+        captures.capture(jump, at: point)
+        return true
+    }
+    func ballLanded(at x: Double) { impact(x: x, power: 0.38, entry: true) }
+    @discardableResult func releaseCaptured(_ record: CapturedPokemon, from point: CGPoint) -> Bool {
+        guard jumps.count < 6 else { return false }
+        let body = record.bodyLength ?? 500
+        let span = record.species == .gyarados ? min(330, body * 0.62) : (record.species == .magikarp ? 95 : 180)
+        var direction = record.direction
+        if (direction > 0 ? size.width - point.x : point.x) < span + 30 { direction = -direction }
+        let end = min(max(point.x + direction * span, 25), size.width - 25)
+        let rise: Double
+        switch record.species {
+        case .gyarados: rise = min(90, body * 0.16)
+        case .magikarp: rise = 52
+        case .lapras: rise = 90
+        case .mantine, .finizen: rise = 120
+        }
+        let path = JumpTrajectory(startX: point.x, startY: point.y + 4, distance: end - point.x, rise: rise)
+        let jump = PokemonJump(species: record.species, trajectory: path, born: time, size: record.size,
+                               phase: record.phase, art: art, id: record.id, releasedFromBall: true,
+                               landingY: surface(end) - record.size * 0.8 - 18, bodyLength: record.bodyLength)
+        air.addChild(jump.node); jumps.append(jump)
+        effects.ripple(x: point.x, time: time, power: 0.5)
+        return true
     }
     private func impact(x: Double, power: Double, entry: Bool) {
         let y = surface(x)
@@ -228,6 +276,9 @@ import PokeShowCore
          "completedSerpentCycles": completedSerpentCycles, "tailBreaches": tailBreaches,
          "maximumSerpentJointError": maximumSerpentJointError, "maximumSerpentPathError": maximumSerpentPathError,
          "maximumSerpentScaleDistortion": maximumSerpentScaleDistortion,
+         "captures": captures.captures, "floatingBalls": captures.floatingCount,
+         "ballLandings": captures.landings, "releases": captures.releases,
+         "releasedCompletions": releasedCompletions.count,
          "rendered3DModels": renderedModels.map(\.rawValue).sorted(), "bundled3DModels": art.models.count,
          "baselinePoints": baseline, "displayWidth": size.width, "displayHeight": size.height]
     }

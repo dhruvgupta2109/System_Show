@@ -4,6 +4,8 @@ Build a native macOS desktop aquarium using Winter Is Coming's overlay approach.
 
 ## Confirmed direction
 
+**Implemented interaction update:** Airborne Pokémon can be clicked to capture them into animated Poké Balls. Occupied balls fall into the same moving water, float and drift, and release their stored Pokémon when clicked. Input uses alpha masks and selective mouse routing, preserving empty-space click-through and keyboard focus. Capture records persist locally between launches. All phases use the existing simulation clock and ocean; no cutscenes or scene changes are introduced.
+
 **Implemented visual revision:** The initial 2D direction below was superseded for Gyarados, Lapras, and Mantine after visual feedback. These now use textured Pokémon models and skeletal animation through SceneKit/Metal, composited into the SpriteKit ocean. Magikarp and Finizen retain the approved illustration animation. Gyarados uses an arc-length spine so its tail follows the head's path after the head reenters. Each species has its own random stream and deadline, and travelling waves have an independent timer and menu controls. See `ASSETS.md` for model provenance and `README.md` for current testing instructions.
 
 - Use smooth 2D artwork.

@@ -8,12 +8,14 @@ struct LaunchOptions {
     var showcase = false
     var diagnose = false
     var smokeSeconds: Double?
+    var interactionSeconds: Double?
     var previewPath: String?
     var previewSpecies: Species?
     var previewTime = 1.1
     var previewWave = false
     var previewNative = false
     var previewHold = false
+    var interactionStage: String?
     var reportPath: String?
     var seed = UInt64.random(in: 0...UInt64.max)
     init(arguments: [String] = CommandLine.arguments) {
@@ -24,6 +26,10 @@ struct LaunchOptions {
             case "--diagnose": diagnose = true
             case "--smoke-test":
                 if i + 1 < arguments.count { i += 1; smokeSeconds = max(8, Double(arguments[i]) ?? 16) }
+            case "--interaction-test":
+                if i + 1 < arguments.count { i += 1; interactionSeconds = max(12, Double(arguments[i]) ?? 16) }
+            case "--interaction-stage":
+                if i + 1 < arguments.count { i += 1; interactionStage = arguments[i] }
             case "--render-preview":
                 if i + 1 < arguments.count { i += 1; previewPath = arguments[i] }
             case "--preview-species":
@@ -49,7 +55,8 @@ struct LaunchOptions {
     let settings: Settings
     let dock = DockTracker()
     var window: DesktopOverlay!
-    var view: SKView!
+    var view: OceanView!
+    private var input: OceanInput!
     var scene: OceanScene!
     private var statusItem: NSStatusItem!
     private var pauseItem: NSMenuItem!
@@ -72,14 +79,14 @@ struct LaunchOptions {
 
     init(options: LaunchOptions) {
         self.options = options
-        settings = Settings(testing: options.smokeSeconds != nil || options.previewPath != nil)
+        settings = Settings(testing: options.smokeSeconds != nil || options.interactionSeconds != nil || options.previewPath != nil)
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let layout = dock.layout(offset: settings.offset) else { fail("No connected display was found."); return }
         do {
             let art = try PokemonArt()
             window = DesktopOverlay(screen: layout.screen)
-            view = SKView(frame: CGRect(origin: .zero, size: layout.screen.frame.size))
+            view = OceanView(frame: CGRect(origin: .zero, size: layout.screen.frame.size))
             view.allowsTransparency = true
             view.preferredFramesPerSecond = settings.economy ? 30 : 60
             view.ignoresSiblingOrder = true
@@ -90,17 +97,25 @@ struct LaunchOptions {
             window.contentView = view
             window.setFrame(layout.screen.frame, display: true)
             window.orderFrontRegardless()
+            input = OceanInput(window: window, view: view, scene: scene)
+            view.onInteraction = { [weak self] in
+                guard let self else { return }
+                self.scene.previewFrozen = false
+                self.input.refresh()
+            }
             setupMenu()
             observeLifecycle()
             layoutTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refreshLayout() }
             }
             if let seconds = options.smokeSeconds { configureSmoke(seconds: seconds) }
+            if let seconds = options.interactionSeconds { configureInteractionTest(seconds: seconds) }
             if let path = options.previewPath { configurePreview(path: path) }
         } catch { fail(error.localizedDescription) }
     }
     func applicationWillTerminate(_ notification: Notification) {
         layoutTimer?.invalidate()
+        input?.stop(); scene?.captures?.save()
         NSStatusBar.system.removeStatusItem(statusItem)
     }
     private func fail(_ message: String) {
@@ -158,6 +173,8 @@ struct LaunchOptions {
         statusItem.button?.toolTip = "Poke Show — Pokémon ocean"
         let menu = NSMenu(); menu.delegate = self; menu.autoenablesItems = false
         let title = item("Poke Show", action: nil); title.isEnabled = false; menu.addItem(title)
+        let hint = item("Click Pokémon to catch · Click balls to release", action: nil)
+        hint.isEnabled = false; menu.addItem(hint)
         menu.addItem(.separator())
         pauseItem = item("Pause", action: #selector(togglePause), key: "p"); menu.addItem(pauseItem)
         menu.addItem(item("Show All Five", action: #selector(showAll), key: "s"))
@@ -265,7 +282,8 @@ struct LaunchOptions {
         • Preview One Pokémon isolates an animation. Gyarados's body and tail follow its head through one arc.
         • Waves → Send Wave Left → Right Now sends a rolling breaker. Automatic Waves has its own timer.
         • Pause freezes both the water and the Pokémon. Resume continues them.
-        • Click Dock icons and type in another app: the ocean passes clicks through.
+        • Click an airborne Pokémon to catch it. Click its floating Poké Ball to release it.
+        • Empty areas pass clicks through to your apps and Dock. Captured Pokémon are remembered after quitting.
         • Adjust Water Above Dock and test hiding or resizing the Dock.
         • Economy Mode lowers animation to 30 fps.
 
@@ -278,12 +296,12 @@ struct LaunchOptions {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self else { return }
             self.smokeTimeBeforePause = self.scene.time
-            self.statusItem.menu?.performActionForItem(at: 2)
+            if let menu = self.statusItem.menu { menu.performActionForItem(at: menu.index(of: self.pauseItem)) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             guard let self else { return }
             self.smokePausePassed = abs(self.scene.time - self.smokeTimeBeforePause) < 0.001
-            self.statusItem.menu?.performActionForItem(at: 2)
+            if let menu = self.statusItem.menu { menu.performActionForItem(at: menu.index(of: self.pauseItem)) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.4) { [weak self] in self?.wake() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
@@ -317,7 +335,8 @@ struct LaunchOptions {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             guard let self else { return }
             var report = self.scene.report()
-            report["clickThrough"] = self.window.ignoresMouseEvents
+            report["clickThrough"] = !self.input.route(at: CGPoint(x: 5, y: self.scene.size.height - 10)) && self.window.ignoresMouseEvents
+            self.input.refresh()
             report["nonactivating"] = !self.window.canBecomeKey
             report["transparent"] = !self.window.isOpaque && self.view.allowsTransparency
             report["pausePassed"] = self.smokePausePassed
@@ -343,6 +362,74 @@ struct LaunchOptions {
             NSApp.terminate(nil)
         }
     }
+    private func configureInteractionTest(seconds: Double) {
+        settings.enabled = []; scene.showcase = false; scene.parade()
+        var captureIDs: Set<UUID> = [], captureClicks = 0, releaseClicks = 0
+        var routingPassed = true, floatingPassed = false, driftPassed = false, persistencePassed = false
+        var pausePassed = false, pausePositions: [UUID: CGPoint] = [:]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self else { return }
+            for species in Species.allCases {
+                guard let pokemon = self.scene.jumps.first(where: { $0.species == species }),
+                      let point = pokemon.visibleHitPoint(art: self.scene.art, surface: self.scene.surface, sceneSize: self.scene.size) else { continue }
+                captureIDs.insert(pokemon.id)
+                routingPassed = routingPassed && self.input.route(at: point) && !self.window.ignoresMouseEvents
+                if self.view.performClick(at: point) { captureClicks += 1 }
+            }
+            let empty = CGPoint(x: self.scene.size.width / 2, y: self.scene.size.height - 20)
+            routingPassed = routingPassed && !self.input.route(at: empty) && self.window.ignoresMouseEvents
+                && !self.view.performClick(at: empty)
+            self.input.refresh()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.2) { [weak self] in
+            guard let self else { return }
+            floatingPassed = self.scene.captures.floatingCount == 5 && self.scene.captures.landings == 5
+            pausePositions = Dictionary(uniqueKeysWithValues: self.scene.captures.encounters.map { ($0.record.id, $0.ball.position) })
+            let records = self.settings.capturedBalls
+            if let encoded = try? JSONEncoder().encode(records), let decoded = try? JSONDecoder().decode([CapturedPokemon].self, from: encoded) {
+                persistencePassed = Set(decoded.map(\.id)) == captureIDs && records == decoded && decoded.count == 5
+            }
+            self.togglePause()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.8) { [weak self] in
+            guard let self else { return }
+            pausePassed = self.scene.captures.encounters.allSatisfy { pausePositions[$0.record.id] == $0.ball.position }
+            self.togglePause()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak self] in
+            guard let self else { return }
+            driftPassed = self.scene.captures.encounters.contains {
+                abs($0.ball.position.x - (pausePositions[$0.record.id]?.x ?? $0.ball.position.x)) > 0.5
+            }
+            for ball in self.scene.captures.encounters {
+                let point = CGPoint(x: ball.ball.position.x, y: ball.ball.position.y + 5)
+                routingPassed = routingPassed && self.input.route(at: point) && !self.window.ignoresMouseEvents
+                if self.view.performClick(at: point) { releaseClicks += 1 }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self else { return }
+            var report = self.scene.report()
+            let identityPassed = captureIDs.count == 5 && self.scene.captures.releasedIDs == captureIDs
+                && self.scene.releasedCompletions == captureIDs
+            report["captureClicks"] = captureClicks; report["releaseClicks"] = releaseClicks
+            report["selectiveRoutingPassed"] = routingPassed; report["floatingPassed"] = floatingPassed
+            report["driftPassed"] = driftPassed; report["capturePersistencePassed"] = persistencePassed
+            report["capturePausePassed"] = pausePassed; report["samePokemonReturned"] = identityPassed
+            let passed = captureClicks == 5 && releaseClicks == 5 && identityPassed && floatingPassed
+                && driftPassed && routingPassed && pausePassed && persistencePassed
+                && self.settings.capturedBalls.isEmpty && self.scene.captures.encounters.isEmpty
+                && !self.window.canBecomeKey && self.scene.tailOrderingPassed
+            report["passed"] = passed
+            do {
+                let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+                print(String(decoding: data, as: UTF8.self))
+                if let path = self.options.reportPath { try data.write(to: URL(fileURLWithPath: path), options: .atomic) }
+            } catch { self.fail(error.localizedDescription) }
+            if !passed { exit(2) }
+            NSApp.terminate(nil)
+        }
+    }
     private func waterRenderProbe() -> Bool {
         guard let texture = view.texture(from: scene.water.body) else { return false }
         var pixel = [UInt8](repeating: 0, count: 4)
@@ -358,8 +445,18 @@ struct LaunchOptions {
         scene.showcase = false; settings.wavesEnabled = false
         if let species = options.previewSpecies { scene.preview(species) } else { scene.parade() }
         if options.previewWave { scene.sendWave() }
-        userPaused = true; scene.previewFrozen = true; view.isPaused = false
+        userPaused = false; scene.previewFrozen = true; view.isPaused = false
         for _ in 0..<Int(options.previewTime * 60) { scene.step(dt: 1.0 / 60) }
+        if let stage = options.interactionStage, let jump = scene.jumps.first,
+           let point = jump.visibleHitPoint(art: scene.art, surface: scene.surface, sceneSize: scene.size) {
+            scene.handleClick(at: point)
+            let duration = stage == "capture" ? 0.65 : 3.6
+            for _ in 0..<Int(duration * 60) { scene.step(dt: 1.0 / 60) }
+            if stage == "release", let ball = scene.captures.encounters.first(where: \.clickable) {
+                scene.captures.release(ball)
+                for _ in 0..<36 { scene.step(dt: 1.0 / 60) }
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self else { exit(3) }
             let cg: CGImage
@@ -380,6 +477,7 @@ struct LaunchOptions {
             do { try data.write(to: URL(fileURLWithPath: path), options: .atomic) }
             catch { self.fail(error.localizedDescription) }
             print("Preview saved: \(path)")
+            if self.options.previewHold { print("Interactive preview window: \(self.window.windowNumber), visible: \(self.window.isVisible)"); fflush(stdout) }
             if !self.options.previewHold { NSApp.terminate(nil) }
         }
     }

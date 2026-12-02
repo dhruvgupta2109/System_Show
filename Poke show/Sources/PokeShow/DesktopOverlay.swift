@@ -9,6 +9,7 @@ final class DesktopOverlay: NSPanel {
         self.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                   backing: .buffered, defer: false)
         isOpaque = false; backgroundColor = .clear; hasShadow = false
+        title = "Poke Show Ocean"
         hidesOnDeactivate = false; ignoresMouseEvents = true
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
